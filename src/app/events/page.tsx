@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import TickerTape from "@/components/TickerTape";
 import BottomNav from "@/components/BottomNav";
 import {
@@ -12,10 +11,6 @@ import {
   Bookmark,
   ChevronDown,
   ExternalLink,
-  Timer,
-  X,
-  RotateCcw,
-  GripVertical,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -24,7 +19,6 @@ import {
   HOLO_TRIATHLON_LIVE_URL,
   TRIATHLON_CONTESTANTS,
   parseTriathlonTrifecta,
-  formatTriathlonTrifecta,
   evaluateTriathlonPayout,
   type TriathlonPayoutTier,
   YUBI_SUMO_EVENT_ID,
@@ -36,13 +30,6 @@ import {
   HOLO_KOUSHIEN_EVENT_ID,
 } from "@/utils/eventDeadline";
 
-interface BannerNotification {
-  id: string;
-  type: "success" | "failed";
-  message: string;
-  isFading: boolean;
-}
-
 const PODIUM_SLOTS = [
   {
     idx: 0 as const,
@@ -50,7 +37,6 @@ const PODIUM_SLOTS = [
     medal: "🥇",
     boxClass:
       "border-amber-400/85 bg-gradient-to-b from-amber-500/20 via-amber-950/35 to-[#120d04] shadow-[0_0_24px_rgba(251,191,36,0.18)]",
-    activeClass: "ring-2 ring-amber-300 shadow-[0_0_28px_rgba(251,191,36,0.35)]",
     textClass: "text-amber-300",
     watermarkClass: "text-amber-400/20",
     strokeColor: "2.5px rgba(251, 191, 36, 0.85)",
@@ -62,7 +48,6 @@ const PODIUM_SLOTS = [
     medal: "🥈",
     boxClass:
       "border-slate-300/80 bg-gradient-to-b from-slate-300/18 via-slate-800/35 to-[#0b0e14] shadow-[0_0_20px_rgba(203,213,225,0.14)]",
-    activeClass: "ring-2 ring-slate-200 shadow-[0_0_26px_rgba(226,232,240,0.3)]",
     textClass: "text-slate-200",
     watermarkClass: "text-slate-200/20",
     strokeColor: "2.5px rgba(226, 232, 240, 0.8)",
@@ -74,7 +59,6 @@ const PODIUM_SLOTS = [
     medal: "🥉",
     boxClass:
       "border-orange-500/80 bg-gradient-to-b from-orange-600/20 via-orange-950/35 to-[#130a05] shadow-[0_0_20px_rgba(234,88,12,0.16)]",
-    activeClass: "ring-2 ring-orange-400 shadow-[0_0_26px_rgba(249,115,22,0.32)]",
     textClass: "text-orange-300",
     watermarkClass: "text-orange-400/20",
     strokeColor: "2.5px rgba(249, 115, 22, 0.85)",
@@ -114,26 +98,21 @@ const PAST_SCHOOLS_RIGHT: PastSchoolItem[] = [
 ];
 
 export default function EventsPage() {
-  const router = useRouter();
   const { user } = useAuth();
 
-  // ── 當前進行中企劃：ホロドリトライアスロン 三連單 ──
-  const [slots, setSlots] = useState<[string | null, string | null, string | null]>([null, null, null]);
-  const [confirmedChoice, setConfirmedChoice] = useState<string | null>(null);
-  const [activeSlotIndex, setActiveSlotIndex] = useState<number>(0);
-  const [dragOverSlot, setDragOverSlot] = useState<number | null>(null);
-  const [isLocked, setIsLocked] = useState<boolean>(false);
-  const [isSettled, setIsSettled] = useState<boolean>(false);
-  const [winningChoice, setWinningChoice] = useState<string | null>(null);
-  const [payoutInfo, setPayoutInfo] = useState<{
+  // ── 歷屆企劃 1：ホロドリトライアスロン 三連單 ──
+  const [isTriathlonBookmarkExpanded, setIsTriathlonBookmarkExpanded] = useState<boolean>(false);
+  const [triathlonConfirmedChoice, setTriathlonConfirmedChoice] = useState<string | null>(null);
+  const [triathlonIsSettled, setTriathlonIsSettled] = useState<boolean>(false);
+  const [triathlonWinningChoice, setTriathlonWinningChoice] = useState<string | null>(null);
+  const [triathlonPayoutInfo, setTriathlonPayoutInfo] = useState<{
     tier: TriathlonPayoutTier | null;
     amount: number | null;
     label: string | null;
   }>({ tier: null, amount: null, label: null });
-  const [liveStreamUrl, setLiveStreamUrl] = useState<string | null>(HOLO_TRIATHLON_LIVE_URL);
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [triathlonLiveStreamUrl, setTriathlonLiveStreamUrl] = useState<string | null>(HOLO_TRIATHLON_LIVE_URL);
 
-  // ── 歷屆企劃 1：ゆび相撲大会 預測 ──
+  // ── 歷屆企劃 2：ゆび相撲大会 預測 ──
   const [isYubiSumoBookmarkExpanded, setIsYubiSumoBookmarkExpanded] = useState<boolean>(false);
   const [yubiSumoConfirmedChoice, setYubiSumoConfirmedChoice] = useState<string | null>(null);
   const [yubiSumoIsSettled, setYubiSumoIsSettled] = useState<boolean>(false);
@@ -143,7 +122,7 @@ export default function EventsPage() {
   const [yubiSumoChoices, setYubiSumoChoices] = useState<readonly string[]>(YUBI_SUMO_CHOICES);
   const [yubiSumoLiveStreamUrl, setYubiSumoLiveStreamUrl] = useState<string | null>(YUBI_SUMO_LIVE_URL);
 
-  // ── 歷屆企劃 2：JUMP KING HOLORACE ──
+  // ── 歷屆企劃 3：JUMP KING HOLORACE ──
   const [isJumpKingBookmarkExpanded, setIsJumpKingBookmarkExpanded] = useState<boolean>(false);
   const [jumpKingConfirmedChoice, setJumpKingConfirmedChoice] = useState<string | null>(null);
   const [jumpKingIsSettled, setJumpKingIsSettled] = useState<boolean>(false);
@@ -151,17 +130,19 @@ export default function EventsPage() {
   const [jumpKingHasWon, setJumpKingHasWon] = useState<boolean | null>(null);
   const [jumpKingTotalPool, setJumpKingTotalPool] = useState<number>(5000);
 
-  // ── 歷屆企劃 3：ホロライブ甲子園2026 ──
+  // ── 歷屆企劃 4：ホロライブ甲子園2026 ──
   const [isKoushienBookmarkExpanded, setIsKoushienBookmarkExpanded] = useState<boolean>(false);
   const [koushienConfirmedChoice, setKoushienConfirmedChoice] = useState<string | null>(null);
   const [koushienIsSettled, setKoushienIsSettled] = useState<boolean>(false);
   const [koushienWinningChoice, setKoushienWinningChoice] = useState<string | null>(null);
 
-  // ── 提示通知 ──
-  const [notifications, setNotifications] = useState<BannerNotification[]>([]);
-
   // 讀取書籤展開偏好
   useEffect(() => {
+    const savedTriathlon = localStorage.getItem("holo_triathlon_bookmark_expanded");
+    if (savedTriathlon !== null) {
+      setIsTriathlonBookmarkExpanded(savedTriathlon === "true");
+    }
+
     const savedYubiSumo = localStorage.getItem("yubi_sumo_bookmark_expanded");
     if (savedYubiSumo !== null) {
       setIsYubiSumoBookmarkExpanded(savedYubiSumo === "true");
@@ -177,6 +158,14 @@ export default function EventsPage() {
       setIsKoushienBookmarkExpanded(savedKoushien === "true");
     }
   }, []);
+
+  const toggleTriathlonBookmark = () => {
+    setIsTriathlonBookmarkExpanded((prev) => {
+      const next = !prev;
+      localStorage.setItem("holo_triathlon_bookmark_expanded", String(next));
+      return next;
+    });
+  };
 
   const toggleYubiSumoBookmark = () => {
     setIsYubiSumoBookmarkExpanded((prev) => {
@@ -202,75 +191,26 @@ export default function EventsPage() {
     });
   };
 
-  const addNotification = (type: "success" | "failed", message: string) => {
-    const notifId = Math.random().toString(36).substring(2, 9);
-    const newNotif: BannerNotification = {
-      id: notifId,
-      type,
-      message,
-      isFading: false,
-    };
-    setNotifications((prev) => [...prev, newNotif]);
-
-    setTimeout(() => {
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === notifId ? { ...n, isFading: true } : n))
-      );
-    }, 4500);
-
-    setTimeout(() => {
-      setNotifications((prev) => prev.filter((n) => n.id !== notifId));
-    }, 5000);
-  };
-
-  const removeNotification = (id: string) => {
-    setNotifications((prev) => prev.filter((n) => n.id !== id));
-  };
-
-  // 載入當前企劃與歷屆企劃預測紀錄
+  // 載入歷屆企劃預測紀錄與結果
   useEffect(() => {
     let isMounted = true;
-    const searchParams = new URLSearchParams(window.location.search);
-    const testUnlock = searchParams.get("test_unlock");
 
-    // 1. 載入當前進行中企劃：ホロドリトライアスロン 三連單
-    const triathlonUrl = testUnlock
-      ? `/api/events/prediction?eventId=${HOLO_TRIATHLON_EVENT_ID}&test_unlock=${testUnlock}`
-      : `/api/events/prediction?eventId=${HOLO_TRIATHLON_EVENT_ID}`;
-
-    fetch(triathlonUrl)
+    // 1. 載入歷屆企劃：ホロドリトライアスロン 三連單
+    fetch(`/api/events/prediction?eventId=${HOLO_TRIATHLON_EVENT_ID}`)
       .then((res) => res.json())
       .then((data) => {
         if (!isMounted) return;
-        if (data.isLocked !== undefined) setIsLocked(data.isLocked);
         if (data.isSettled !== undefined) {
-          setIsSettled(data.isSettled);
-          setWinningChoice(data.winningChoice);
-          setPayoutInfo({
+          setTriathlonIsSettled(data.isSettled);
+          setTriathlonWinningChoice(data.winningChoice);
+          setTriathlonPayoutInfo({
             tier: data.payoutTier || null,
             amount: data.payoutAmount ?? null,
             label: data.payoutLabel || null,
           });
         }
-        if (data.liveStreamUrl !== undefined) setLiveStreamUrl(data.liveStreamUrl);
-
-        if (data.choice) {
-          const parsed = parseTriathlonTrifecta(data.choice);
-          if (parsed) {
-            setSlots([parsed[0], parsed[1], parsed[2]]);
-          }
-          setConfirmedChoice(data.choice);
-        } else {
-          setConfirmedChoice(null);
-          const pending = localStorage.getItem("holo_triathlon_pending_choice");
-          if (pending) {
-            const parsedPending = parseTriathlonTrifecta(pending);
-            if (parsedPending) {
-              setSlots([parsedPending[0], parsedPending[1], parsedPending[2]]);
-            }
-            localStorage.removeItem("holo_triathlon_pending_choice");
-          }
-        }
+        if (data.liveStreamUrl !== undefined) setTriathlonLiveStreamUrl(data.liveStreamUrl);
+        setTriathlonConfirmedChoice(data.choice || null);
       })
       .catch((err) => console.error("Failed to load triathlon prediction:", err));
 
@@ -324,225 +264,21 @@ export default function EventsPage() {
     };
   }, [user?.id]);
 
-  // ── 拖曳與點擊互動邏輯 ──
-  const isDisabled = isLocked || isSettled;
-
   const findContestant = (jpName: string | null) =>
     jpName ? TRIATHLON_CONTESTANTS.find((c) => c.jp === jpName) || null : null;
 
-  const placeContestantInSlot = (jpName: string, targetIdx: number) => {
-    if (isDisabled) return;
-    setSlots((prev) => {
-      const next: [string | null, string | null, string | null] = [...prev] as [
-        string | null,
-        string | null,
-        string | null
-      ];
-      const existingIdx = next.indexOf(jpName);
-      if (existingIdx !== -1 && existingIdx !== targetIdx) {
-        // 交換兩個框位
-        next[existingIdx] = next[targetIdx];
-      }
-      next[targetIdx] = jpName;
-
-      // 自動將目標框切換至下一個空框
-      const nextEmpty = next.findIndex((s) => s === null);
-      if (nextEmpty !== -1) {
-        setActiveSlotIndex(nextEmpty);
-      }
-      return next;
-    });
-  };
-
-  const swapOrMoveSlot = (fromIdx: number, toIdx: number) => {
-    if (isDisabled || fromIdx === toIdx) return;
-    setSlots((prev) => {
-      const next: [string | null, string | null, string | null] = [...prev] as [
-        string | null,
-        string | null,
-        string | null
-      ];
-      const temp = next[toIdx];
-      next[toIdx] = next[fromIdx];
-      next[fromIdx] = temp;
-      return next;
-    });
-  };
-
-  const clearSlot = (idx: number) => {
-    if (isDisabled) return;
-    setSlots((prev) => {
-      const next: [string | null, string | null, string | null] = [...prev] as [
-        string | null,
-        string | null,
-        string | null
-      ];
-      next[idx] = null;
-      return next;
-    });
-    setActiveSlotIndex(idx);
-  };
-
-  const handleCardClick = (jpName: string) => {
-    if (isDisabled) return;
-    const assignedIdx = slots.indexOf(jpName);
-    if (assignedIdx !== -1) {
-      clearSlot(assignedIdx);
-      return;
-    }
-    const targetIdx =
-      slots[activeSlotIndex] === null
-        ? activeSlotIndex
-        : slots.findIndex((s) => s === null) !== -1
-        ? slots.findIndex((s) => s === null)
-        : activeSlotIndex;
-    placeContestantInSlot(jpName, targetIdx);
-  };
-
-  const handleCardDragStart = (e: React.DragEvent, jpName: string, fromSlotIdx?: number) => {
-    if (isDisabled) {
-      e.preventDefault();
-      return;
-    }
-    e.dataTransfer.setData(
-      "application/json",
-      JSON.stringify({ jpName, fromSlotIdx: fromSlotIdx ?? null })
-    );
-    e.dataTransfer.effectAllowed = "move";
-  };
-
-  const handleSlotDrop = (e: React.DragEvent, targetIdx: number) => {
-    e.preventDefault();
-    setDragOverSlot(null);
-    if (isDisabled) return;
-    try {
-      const raw = e.dataTransfer.getData("application/json");
-      if (!raw) return;
-      const payload = JSON.parse(raw) as { jpName?: string; fromSlotIdx?: number | null };
-      if (typeof payload.fromSlotIdx === "number") {
-        swapOrMoveSlot(payload.fromSlotIdx, targetIdx);
-      } else if (payload.jpName) {
-        placeContestantInSlot(payload.jpName, targetIdx);
-      }
-    } catch {
-      // ignore invalid drop payload
-    }
-  };
-
-  const handlePoolDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setDragOverSlot(null);
-    if (isDisabled) return;
-    try {
-      const raw = e.dataTransfer.getData("application/json");
-      if (!raw) return;
-      const payload = JSON.parse(raw) as { fromSlotIdx?: number | null };
-      if (typeof payload.fromSlotIdx === "number") {
-        clearSlot(payload.fromSlotIdx);
-      }
-    } catch {
-      // ignore
-    }
-  };
-
-  const filledCount = slots.filter(Boolean).length;
-  const isAllSlotsFilled = Boolean(slots[0] && slots[1] && slots[2]);
-  const currentFormattedChoice = isAllSlotsFilled
-    ? formatTriathlonTrifecta([slots[0]!, slots[1]!, slots[2]!])
-    : null;
-
-  const handleConfirmSubmit = async () => {
-    if (!currentFormattedChoice) {
-      addNotification("failed", "請先將 3 位參賽者放入 1st、2nd、3rd 框中。");
-      return;
-    }
-
-    if (!user) {
-      localStorage.setItem("holo_triathlon_pending_choice", currentFormattedChoice);
-      router.push("/login?redirect=/events");
-      return;
-    }
-
-    if (isSettled) {
-      addNotification("failed", "本企劃已圓滿結算，無法修改選擇。");
-      return;
-    }
-
-    if (isLocked) {
-      addNotification("failed", "本企劃預測已截止，無法修改選擇。");
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      const searchParams = new URLSearchParams(window.location.search);
-      const testUnlock = searchParams.get("test_unlock");
-      const url = testUnlock
-        ? `/api/events/prediction?eventId=${HOLO_TRIATHLON_EVENT_ID}&test_unlock=${testUnlock}`
-        : `/api/events/prediction?eventId=${HOLO_TRIATHLON_EVENT_ID}`;
-
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          eventId: HOLO_TRIATHLON_EVENT_ID,
-          choice: currentFormattedChoice,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        addNotification("failed", data.error || "操作失敗，無法儲存預測");
-        if (res.status === 403) {
-          setIsLocked(true);
-        }
-        return;
-      }
-
-      setConfirmedChoice(data.choice || currentFormattedChoice);
-      addNotification(
-        "success",
-        `你在《${HOLO_TRIATHLON_TITLE}》已成功鎖定預測：【${data.choice || currentFormattedChoice}】`
-      );
-    } catch (err) {
-      console.error("Failed to submit triathlon prediction", err);
-      addNotification("failed", "網路錯誤，請稍後再試");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const winningTuple = parseTriathlonTrifecta(winningChoice);
-  const localPayoutPreview =
-    isSettled && confirmedChoice && winningChoice
-      ? evaluateTriathlonPayout(confirmedChoice, winningChoice)
+  const triathlonPickedTuple = parseTriathlonTrifecta(triathlonConfirmedChoice);
+  const triathlonWinningTuple = parseTriathlonTrifecta(triathlonWinningChoice);
+  const triathlonLocalPayout =
+    triathlonIsSettled && triathlonConfirmedChoice && triathlonWinningChoice
+      ? evaluateTriathlonPayout(triathlonConfirmedChoice, triathlonWinningChoice)
       : null;
-  const effectivePayoutAmount = payoutInfo.amount ?? localPayoutPreview?.amount ?? 0;
-  const effectivePayoutLabel = payoutInfo.label ?? localPayoutPreview?.label ?? null;
+  const effectivePayoutAmount = triathlonPayoutInfo.amount ?? triathlonLocalPayout?.amount ?? 0;
+  const effectivePayoutLabel = triathlonPayoutInfo.label ?? triathlonLocalPayout?.label ?? null;
 
   return (
     <main className="min-h-screen bg-slate-950 text-white flex flex-col pb-24 font-mono select-none">
       <TickerTape />
-
-      {/* 浮動通知橫幅 */}
-      <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[9999] flex flex-col gap-2 w-[90%] max-w-[450px] pointer-events-none">
-        {notifications.map((notif) => (
-          <div
-            key={notif.id}
-            onClick={() => removeNotification(notif.id)}
-            className={`pointer-events-auto cursor-pointer rounded-lg p-3.5 shadow-xl flex items-center justify-between gap-4 select-none transition-all duration-500 ${
-              notif.isFading ? "opacity-0 scale-95 -translate-y-2" : "opacity-100 scale-100"
-            } ${
-              notif.type === "success"
-                ? "bg-[#00FFA3]/15 border border-[#00FFA3]/50 text-[#00FFA3] backdrop-blur-md"
-                : "bg-red-500/15 border border-red-500/50 text-red-300 backdrop-blur-md"
-            }`}
-          >
-            <span className="text-xs font-bold">{notif.message}</span>
-            <span className="text-xs opacity-60 hover:opacity-100 transition-opacity">✕</span>
-          </div>
-        ))}
-      </div>
 
       <div className="flex-1 flex flex-col items-center justify-start px-4 py-8 max-w-2xl mx-auto w-full">
         {/* 企劃主標題區 */}
@@ -561,344 +297,28 @@ export default function EventsPage() {
           </p>
         </div>
 
-        {/* ═══════════════ 當前進行中企劃：ホロドリトライアスロン 三連單 ═══════════════ */}
-        <div className="w-full flex flex-col items-center mb-10">
-          <div className="text-center mb-5 w-full">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-black mb-2">
-              <Timer className="w-3.5 h-3.5 text-amber-400" />
-              <span>特別企劃 · 11/23 18:00 開賽三連單</span>
+        {/* ── 當前狀態卡片：目前無進行中賽事 ── */}
+        <div className="w-full mb-8">
+          <div className="p-6 rounded-2xl bg-gradient-to-b from-[#141822] via-[#0f131a] to-[#0a0d12] border border-gray-800/90 shadow-xl backdrop-blur-md text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 mx-auto shadow-inner shadow-amber-950/40">
+              <Sparkles className="w-6 h-6 text-amber-300" />
             </div>
 
-            <h2 className="text-2xl sm:text-3xl font-black tracking-wide mb-4 bg-clip-text text-transparent bg-gradient-to-r from-amber-300 via-yellow-200 to-orange-300">
-              {HOLO_TRIATHLON_TITLE}
-            </h2>
-
-            {liveStreamUrl && (
-              <div className="mb-4">
-                <a
-                  href={liveStreamUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-red-600/25 via-red-500/20 to-red-600/25 hover:from-red-600/40 hover:to-red-600/40 border border-red-500/50 text-red-200 hover:text-white text-xs sm:text-sm font-black transition-all shadow-lg shadow-red-950/30 active:scale-95 group select-none"
-                >
-                  <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.8)]" />
-                  <span>📺 前往 YouTube 現場直播觀看賽事 ↗</span>
-                  <ExternalLink className="w-3.5 h-3.5 text-red-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                </a>
-              </div>
-            )}
-
-            {/* 獎金階級說明看板（固定發放・無須均分・不顯示參與人數） */}
-            <div className="w-full p-4 sm:p-5 rounded-2xl bg-gradient-to-b from-[#1c160c] via-[#141009] to-[#0a0805] border border-amber-500/50 shadow-xl shadow-amber-950/30 backdrop-blur-md mb-4 text-left space-y-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
-                  <Coins className="w-4 h-4" />
-                </div>
-                <div>
-                  <span className="text-xs text-amber-200 font-bold block">
-                    三連單獎勵制度（達標全額發放，採最高階級不重複疊加）
-                  </span>
-                  <span className="text-[10px] text-gray-400 font-mono block">
-                    將下方卡片池的 3 名選手拖入（或點選放入）1st 金、2nd 銀、3rd 銅框中。
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/40 flex sm:flex-col items-center sm:items-start justify-between gap-1">
-                  <span className="text-[11px] font-bold text-amber-200">🏆 三名順序全中</span>
-                  <span className="text-sm font-black text-[#FFD700]">15,000 $TEE</span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-slate-400/10 border border-slate-300/35 flex sm:flex-col items-center sm:items-start justify-between gap-1">
-                  <span className="text-[11px] font-bold text-slate-200">✨ 三名全中順序錯</span>
-                  <span className="text-sm font-black text-slate-100">7,500 $TEE</span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-orange-500/10 border border-orange-500/35 flex sm:flex-col items-center sm:items-start justify-between gap-1">
-                  <span className="text-[11px] font-bold text-orange-200">🥇 猜中第一名</span>
-                  <span className="text-sm font-black text-orange-300">2,500 $TEE</span>
-                </div>
-              </div>
+            <div className="space-y-1">
+              <h2 className="text-base sm:text-lg font-black text-white">
+                目前尚無進行中的特別企劃
+              </h2>
+              <p className="text-xs text-gray-400 leading-relaxed max-w-md mx-auto">
+                近期賽事企劃已圓滿落幕，下方可查閱歷屆企劃預測紀錄與結果，敬請期待下一期精彩賽事企劃！
+              </p>
             </div>
 
-            {/* 結算結果大橫幅 */}
-            {isSettled && winningChoice && (
-              <div className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-500/20 via-yellow-500/25 to-amber-500/20 border border-amber-400/50 text-amber-200 text-xs sm:text-sm font-black flex flex-col sm:flex-row items-center justify-center gap-1.5 shadow-xl shadow-amber-950/30 text-center mb-4">
-                <span>🏆 ホロドリトライアスロン 最終結果：</span>
-                {winningTuple ? (
-                  <span className="text-white">
-                    🥇 {winningTuple[0]} / 🥈 {winningTuple[1]} / 🥉 {winningTuple[2]}
-                  </span>
-                ) : (
-                  <span>【{winningChoice}】</span>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* ── 卡片池上方：三個名次框（1st 金色 / 2nd 銀色 / 3rd 銅色） ── */}
-          <div className="w-full mb-5 space-y-2">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-bold text-amber-200/90">
-                前三名預測席次（拖曳或點擊卡片填入 · 可於框間拖曳對調）
-              </span>
-              {!isDisabled && filledCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSlots([null, null, null]);
-                    setActiveSlotIndex(0);
-                  }}
-                  className="inline-flex items-center gap-1 text-[11px] text-gray-400 hover:text-white transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>清空重選</span>
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full">
-              {PODIUM_SLOTS.map((slotMeta) => {
-                const contestant = findContestant(slots[slotMeta.idx]);
-                const isTargetActive = !isDisabled && activeSlotIndex === slotMeta.idx;
-                const isDragTarget = !isDisabled && dragOverSlot === slotMeta.idx;
-
-                return (
-                  <div
-                    key={slotMeta.rank}
-                    onClick={() => {
-                      if (!isDisabled) {
-                        setActiveSlotIndex(slotMeta.idx);
-                      }
-                    }}
-                    onDragOver={(e) => {
-                      if (isDisabled) return;
-                      e.preventDefault();
-                      e.dataTransfer.dropEffect = "move";
-                      if (dragOverSlot !== slotMeta.idx) setDragOverSlot(slotMeta.idx);
-                    }}
-                    onDragLeave={() => {
-                      if (dragOverSlot === slotMeta.idx) setDragOverSlot(null);
-                    }}
-                    onDrop={(e) => handleSlotDrop(e, slotMeta.idx)}
-                    className={`relative overflow-hidden rounded-2xl border p-2.5 h-[104px] flex items-center justify-center transition-all duration-200 ${
-                      slotMeta.boxClass
-                    } ${isTargetActive || isDragTarget ? slotMeta.activeClass : ""} ${
-                      !isDisabled ? "cursor-pointer" : "cursor-default opacity-90"
-                    }`}
-                  >
-                    {/* 背景粗框名次字樣（佔滿背景，選手卡放上後會直接蓋過） */}
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0 z-0 flex items-center justify-center pointer-events-none select-none"
-                    >
-                      <span
-                        className={`text-6xl sm:text-7xl font-black italic tracking-tighter leading-none ${slotMeta.watermarkClass}`}
-                        style={{ WebkitTextStroke: slotMeta.strokeColor }}
-                      >
-                        {slotMeta.rank}
-                      </span>
-                    </div>
-
-                    {contestant && (
-                      <div
-                        draggable={!isDisabled}
-                        onDragStart={(e) => handleCardDragStart(e, contestant.jp, slotMeta.idx)}
-                        className={`relative z-10 w-full h-full px-3 py-2.5 rounded-xl bg-[#121722] border ${
-                          slotMeta.cardBorderClass
-                        } shadow-lg flex items-center justify-between gap-2 ${
-                          !isDisabled ? "cursor-grab active:cursor-grabbing hover:bg-[#171e2c]" : ""
-                        }`}
-                      >
-                        <div className="min-w-0 flex-1 text-left">
-                          <div className="text-sm font-black text-white truncate">
-                            {contestant.jp}
-                          </div>
-                          <div className="text-[10px] text-gray-300/85 truncate mt-0.5">
-                            {contestant.en}
-                          </div>
-                        </div>
-                        {!isDisabled && (
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <GripVertical className="w-4 h-4 text-gray-400/70" />
-                            <button
-                              type="button"
-                              aria-label={`移除 ${slotMeta.rank}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                clearSlot(slotMeta.idx);
-                              }}
-                              className="w-6 h-6 rounded-full bg-black/50 hover:bg-black/80 border border-white/15 flex items-center justify-center text-gray-300 hover:text-white transition-colors cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* ── 卡片池（13 名參賽者卡片） ── */}
-          <div
-            onDragOver={(e) => {
-              if (!isDisabled) e.preventDefault();
-            }}
-            onDrop={handlePoolDrop}
-            className="w-full p-4 rounded-2xl bg-[#0d1118]/90 border border-gray-800/90 shadow-xl mb-6 space-y-3"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-black text-gray-300 tracking-wide">
-                參賽選手卡片池（共 13 名）
-              </span>
-              <span className="text-[11px] text-gray-400 font-mono">
-                已選擇 {filledCount} / 3 位
+            <div className="pt-2">
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gray-800/60 border border-gray-700/60 text-[11px] font-bold text-gray-400">
+                <span className="w-2 h-2 rounded-full bg-gray-500" />
+                賽事籌備中 · 敬請期待
               </span>
             </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 w-full">
-              {TRIATHLON_CONTESTANTS.map((contestant) => {
-                const assignedIdx = slots.indexOf(contestant.jp);
-                const isPlaced = assignedIdx !== -1;
-                const assignedMeta = isPlaced ? PODIUM_SLOTS[assignedIdx] : null;
-                const winningRankIdx =
-                  isSettled && winningTuple ? winningTuple.indexOf(contestant.jp) : -1;
-                const isActualWinner = winningRankIdx !== -1;
-
-                return (
-                  <button
-                    key={contestant.id}
-                    type="button"
-                    draggable={!isDisabled && !isPlaced}
-                    onDragStart={(e) => handleCardDragStart(e, contestant.jp)}
-                    disabled={isDisabled}
-                    onClick={() => handleCardClick(contestant.jp)}
-                    className={`p-3 rounded-xl border text-left transition-all duration-150 flex items-center justify-between gap-2 select-none ${
-                      isActualWinner
-                        ? "bg-amber-950/40 border-amber-400/80 text-white shadow-[0_0_16px_rgba(245,158,11,0.25)]"
-                        : isPlaced
-                        ? "bg-[#111922]/60 border-dashed border-[#00FFA3]/50 opacity-55 hover:opacity-80 cursor-pointer"
-                        : isDisabled
-                        ? "bg-[#0b0e14] border-[#181f2c] text-gray-500 opacity-50 cursor-not-allowed"
-                        : "bg-[#121722] border-[#263042] hover:border-amber-400/60 hover:bg-[#171e2c] active:scale-[0.98] cursor-grab active:cursor-grabbing"
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs sm:text-sm font-black text-white leading-snug truncate">
-                        {contestant.jp}
-                      </div>
-                      <div className="text-[10px] text-gray-400 leading-tight truncate mt-0.5">
-                        {contestant.en}
-                      </div>
-                    </div>
-
-                    <div className="shrink-0 flex flex-col items-end gap-1">
-                      {isActualWinner ? (
-                        <span className={`text-[10px] font-black ${PODIUM_SLOTS[winningRankIdx].textClass}`}>
-                          {PODIUM_SLOTS[winningRankIdx].medal} {PODIUM_SLOTS[winningRankIdx].rank}
-                        </span>
-                      ) : assignedMeta ? (
-                        <span
-                          className={`text-[10px] font-black ${assignedMeta.textClass}`}
-                        >
-                          {assignedMeta.rank}
-                        </span>
-                      ) : !isDisabled ? (
-                        <GripVertical className="w-3.5 h-3.5 text-gray-500/80" />
-                      ) : null}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* ── 確定欄 / 鎖定狀態列（不另外彈出視窗，並標示截止時間 11/23 台灣時間 18:00） ── */}
-          <div className="w-full flex flex-col items-center gap-3">
-            {isSettled ? (
-              effectivePayoutAmount > 0 ? (
-                <div className="w-full p-4 rounded-xl bg-gradient-to-b from-[#142320] to-[#0d1715] border border-[#00FFA3]/70 text-center space-y-1">
-                  <div className="text-sm font-black text-[#00FFA3] flex items-center justify-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-amber-300" />
-                    <span>
-                      🎉 恭喜【{effectivePayoutLabel}】！已發放獎金{" "}
-                      {effectivePayoutAmount.toLocaleString()} $TEE！
-                    </span>
-                  </div>
-                  <p className="text-xs text-emerald-200/90 font-mono">
-                    你的預測：【{confirmedChoice}】
-                  </p>
-                </div>
-              ) : confirmedChoice ? (
-                <div className="w-full p-4 rounded-xl bg-gray-900/60 border border-gray-800 text-center space-y-1">
-                  <div className="text-xs font-bold text-gray-300">
-                    你的預測為【{confirmedChoice}】，本次未達獲獎門檻。感謝熱情參與！
-                  </div>
-                </div>
-              ) : (
-                <div className="w-full p-4 rounded-xl bg-gray-900/60 border border-gray-800 text-center space-y-1">
-                  <div className="text-xs font-bold text-gray-400">
-                    本特別企劃已圓滿結算，感謝大家的熱情支持！
-                  </div>
-                </div>
-              )
-            ) : isLocked ? (
-              <>
-                <button
-                  type="button"
-                  disabled
-                  className="w-full py-3.5 px-4 rounded-xl font-black text-xs sm:text-sm tracking-wide shadow-none bg-[#161a22] border border-gray-700/60 text-gray-400 cursor-not-allowed select-none flex items-center justify-center gap-2"
-                >
-                  <Lock className="w-4 h-4 text-gray-400" />
-                  <span>🔒 本企劃預測已截止（截止時間 11/23 18:00 UTC+8）</span>
-                </button>
-
-                {confirmedChoice ? (
-                  <p className="text-[11px] text-gray-400 font-mono text-center">
-                    你最終的預測選擇：<span className="text-[#00FFA3] font-bold">【{confirmedChoice}】</span>（已鎖定禁止變更）
-                  </p>
-                ) : (
-                  <p className="text-[11px] text-gray-500 font-mono text-center">
-                    賽事已截止鎖定，你未於截止前完成預測選擇。
-                  </p>
-                )}
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  disabled={!isAllSlotsFilled || isSubmitting}
-                  onClick={handleConfirmSubmit}
-                  className={`w-full py-3.5 px-4 rounded-xl font-black text-xs sm:text-sm tracking-wide transition-all duration-200 flex items-center justify-center gap-2 shadow-lg select-none ${
-                    isAllSlotsFilled && !isSubmitting
-                      ? "bg-gradient-to-r from-[#00FFA3] to-[#00d688] text-slate-950 hover:brightness-110 shadow-[#00FFA3]/20 active:scale-[0.99] cursor-pointer"
-                      : "bg-gray-800 text-gray-500 cursor-not-allowed shadow-none"
-                  }`}
-                >
-                  {isSubmitting ? (
-                    <span>鎖定中...</span>
-                  ) : !isAllSlotsFilled ? (
-                    <span>請選滿前三位（{filledCount}/3）· 截止時間 11/23 18:00 UTC+8</span>
-                  ) : confirmedChoice ? (
-                    currentFormattedChoice === confirmedChoice ? (
-                      <span>預測已鎖定（可更換 · 截止時間 11/23 18:00 UTC+8）</span>
-                    ) : (
-                      <span>更新鎖定選擇（截止時間 11/23 18:00 UTC+8）</span>
-                    )
-                  ) : (
-                    <span>確認鎖定預測（截止時間 11/23 18:00 UTC+8）</span>
-                  )}
-                </button>
-
-                {confirmedChoice && (
-                  <p className="text-[11px] text-gray-400 font-mono text-center">
-                    目前已鎖定預測：<span className="text-[#00FFA3] font-bold">【{confirmedChoice}】</span>（後台截止前皆可自由變更）
-                  </p>
-                )}
-              </>
-            )}
           </div>
         </div>
 
@@ -909,10 +329,270 @@ export default function EventsPage() {
               <Bookmark className="w-4 h-4 text-amber-400 fill-amber-400/20" />
               <h2 className="text-sm font-bold text-white tracking-wide">歷屆企劃回顧 (Past Events)</h2>
             </div>
-            <span className="text-[11px] text-gray-500 font-mono">3 筆歷史書籤</span>
+            <span className="text-[11px] text-gray-500 font-mono">4 筆歷史書籤</span>
           </div>
 
-          {/* ═══════════════ 書籤 1：ゆび相撲大会 預測 ═══════════════ */}
+          {/* ═══════════════ 書籤 1：ホロドリトライアスロン 三連單 ═══════════════ */}
+          <div className="w-full rounded-2xl border border-gray-800/90 bg-gray-900/30 overflow-hidden shadow-xl backdrop-blur-md transition-all">
+            {/* 書籤頂部觸發列 */}
+            <div
+              onClick={toggleTriathlonBookmark}
+              className="p-4 sm:p-5 flex items-center justify-between gap-3 cursor-pointer hover:bg-gray-850/50 transition-colors select-none group"
+            >
+              <div className="flex items-center gap-3 truncate">
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500/20 to-yellow-600/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0 shadow-sm shadow-amber-950/30 group-hover:border-amber-400/60 transition-colors">
+                  <Bookmark className="w-4 h-4 fill-amber-400/40" />
+                </div>
+
+                <div className="flex flex-col gap-1 truncate text-left">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm sm:text-base font-black text-white group-hover:text-amber-200 transition-colors truncate">
+                      {HOLO_TRIATHLON_TITLE}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-400/30 shrink-0">
+                      📑 歷史企劃書籤
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-800/80 text-gray-400 border border-gray-700 shrink-0">
+                      🔒 賽事已圓滿落幕
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2.5 text-xs text-gray-400 font-mono flex-wrap">
+                    <span className="text-amber-200/90 font-semibold">最高獎勵 15,000 $TEE</span>
+                    <span className="text-gray-600">•</span>
+                    {triathlonConfirmedChoice ? (
+                      <span className="text-[#00FFA3] font-semibold">你的預測：【{triathlonConfirmedChoice}】</span>
+                    ) : (
+                      <span className="text-gray-500">未參與預測</span>
+                    )}
+                    {triathlonIsSettled && triathlonWinningChoice && (
+                      <>
+                        <span className="text-gray-600">•</span>
+                        <span className="text-yellow-400 font-semibold">最終結果：【{triathlonWinningChoice}】</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-800/60 group-hover:bg-gray-800 text-xs font-bold text-amber-300/90 group-hover:text-amber-200 border border-gray-700/60 shrink-0 transition-all">
+                <span className="hidden sm:inline">{isTriathlonBookmarkExpanded ? "收合書籤" : "展開查閱"}</span>
+                <ChevronDown className={`w-4 h-4 transition-transform duration-300 ${isTriathlonBookmarkExpanded ? "rotate-180" : ""}`} />
+              </div>
+            </div>
+
+            {/* 書籤展開內部內容 */}
+            {isTriathlonBookmarkExpanded && (
+              <div className="p-4 sm:p-6 border-t border-gray-800/80 bg-gray-950/40 space-y-6 animate-in fade-in slide-in-from-top-2 duration-300">
+                {/* 直播回放按鈕、獎金規則與結果橫幅 */}
+                <div className="text-center space-y-3">
+                  {triathlonLiveStreamUrl && (
+                    <div className="pt-1">
+                      <a
+                        href={triathlonLiveStreamUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-600/15 hover:bg-red-600/25 border border-red-500/40 text-red-200 hover:text-white text-xs font-bold transition-all shadow-md group select-none"
+                      >
+                        <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shadow-[0_0_6px_rgba(239,68,68,0.8)]" />
+                        <span>📺 前往 YouTube 觀看賽事回放 ↗</span>
+                        <ExternalLink className="w-3.5 h-3.5 text-red-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                      </a>
+                    </div>
+                  )}
+
+                  <div className="w-full p-4 sm:p-5 rounded-2xl bg-gradient-to-b from-[#1c160c] via-[#141009] to-[#0a0805] border border-amber-500/50 shadow-xl shadow-amber-950/30 backdrop-blur-md text-left space-y-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
+                        <Coins className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <span className="text-xs text-amber-200 font-bold block">
+                          三連單獎勵制度（達標全額發放，採最高階級不重複疊加）
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                      <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/40 flex sm:flex-col items-center sm:items-start justify-between gap-1">
+                        <span className="text-[11px] font-bold text-amber-200">🏆 三名順序全中</span>
+                        <span className="text-sm font-black text-[#FFD700]">15,000 $TEE</span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-slate-400/10 border border-slate-300/35 flex sm:flex-col items-center sm:items-start justify-between gap-1">
+                        <span className="text-[11px] font-bold text-slate-200">✨ 三名全中順序錯</span>
+                        <span className="text-sm font-black text-slate-100">7,500 $TEE</span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-orange-500/10 border border-orange-500/35 flex sm:flex-col items-center sm:items-start justify-between gap-1">
+                        <span className="text-[11px] font-bold text-orange-200">🥇 猜中第一名</span>
+                        <span className="text-sm font-black text-orange-300">2,500 $TEE</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {triathlonIsSettled && triathlonWinningChoice && (
+                    <div className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-500/20 via-yellow-500/25 to-amber-500/20 border border-amber-400/50 text-amber-200 text-xs sm:text-sm font-black flex flex-col sm:flex-row items-center justify-center gap-1.5 shadow-lg shadow-amber-950/30 text-center">
+                      <span>🏆 ホロドリトライアスロン 最終結果：</span>
+                      {triathlonWinningTuple ? (
+                        <span className="text-white">
+                          🥇 {triathlonWinningTuple[0]} / 🥈 {triathlonWinningTuple[1]} / 🥉 {triathlonWinningTuple[2]}
+                        </span>
+                      ) : (
+                        <span>【{triathlonWinningChoice}】</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* 個人前三名預測席次 (唯讀回顧) */}
+                <div className="space-y-2">
+                  <span className="text-xs font-bold text-amber-200/90 block text-left px-1">
+                    你的前三名預測席次
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full">
+                    {PODIUM_SLOTS.map((slotMeta) => {
+                      const pickedName = triathlonPickedTuple ? triathlonPickedTuple[slotMeta.idx] : null;
+                      const contestant = findContestant(pickedName);
+
+                      return (
+                        <div
+                          key={slotMeta.rank}
+                          className={`relative overflow-hidden rounded-2xl border p-2.5 h-[104px] flex items-center justify-center opacity-95 ${slotMeta.boxClass}`}
+                        >
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-0 z-0 flex items-center justify-center pointer-events-none select-none"
+                          >
+                            <span
+                              className={`text-6xl sm:text-7xl font-black italic tracking-tighter leading-none ${slotMeta.watermarkClass}`}
+                              style={{ WebkitTextStroke: slotMeta.strokeColor }}
+                            >
+                              {slotMeta.rank}
+                            </span>
+                          </div>
+
+                          {contestant && (
+                            <div
+                              className={`relative z-10 w-full h-full px-3 py-2.5 rounded-xl bg-[#121722] border ${slotMeta.cardBorderClass} shadow-lg flex items-center justify-between gap-2`}
+                            >
+                              <div className="min-w-0 flex-1 text-left">
+                                <div className="text-sm font-black text-white truncate">
+                                  {contestant.jp}
+                                </div>
+                                <div className="text-[10px] text-gray-300/85 truncate mt-0.5">
+                                  {contestant.en}
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 13 名參賽者卡片展示 (回顧檢視) */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 w-full">
+                  {TRIATHLON_CONTESTANTS.map((contestant) => {
+                    const pickedRankIdx = triathlonPickedTuple ? triathlonPickedTuple.indexOf(contestant.jp) : -1;
+                    const isPicked = pickedRankIdx !== -1;
+                    const winningRankIdx =
+                      triathlonIsSettled && triathlonWinningTuple
+                        ? triathlonWinningTuple.indexOf(contestant.jp)
+                        : -1;
+                    const isActualWinner = winningRankIdx !== -1;
+
+                    return (
+                      <div
+                        key={contestant.id}
+                        className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2 select-none ${
+                          isActualWinner
+                            ? "bg-amber-950/40 border-amber-400/80 text-white shadow-[0_0_16px_rgba(245,158,11,0.25)]"
+                            : isPicked
+                            ? "bg-[#142320]/80 border-[#00FFA3]/60 text-white"
+                            : "bg-[#0b0e14] border-[#181f2c] text-gray-500 opacity-55"
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs sm:text-sm font-black text-white leading-snug truncate">
+                            {contestant.jp}
+                          </div>
+                          <div className="text-[10px] text-gray-400 leading-tight truncate mt-0.5">
+                            {contestant.en}
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 flex flex-col items-end gap-1">
+                          {isActualWinner ? (
+                            <span className={`text-[10px] font-black ${PODIUM_SLOTS[winningRankIdx].textClass}`}>
+                              {PODIUM_SLOTS[winningRankIdx].medal} {PODIUM_SLOTS[winningRankIdx].rank}
+                            </span>
+                          ) : isPicked ? (
+                            <span className={`text-[10px] font-black ${PODIUM_SLOTS[pickedRankIdx].textClass}`}>
+                              你的 {PODIUM_SLOTS[pickedRankIdx].rank}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* 個人紀錄與成果反饋 */}
+                <div className="w-full space-y-3">
+                  {triathlonIsSettled ? (
+                    effectivePayoutAmount > 0 ? (
+                      <div className="w-full p-4 rounded-xl bg-gradient-to-b from-[#142320] to-[#0d1715] border border-[#00FFA3]/70 text-center space-y-1">
+                        <div className="text-sm font-black text-[#00FFA3] flex items-center justify-center gap-1.5">
+                          <Sparkles className="w-4 h-4 text-amber-300" />
+                          <span>
+                            🎉 恭喜【{effectivePayoutLabel}】！已發放獎金{" "}
+                            {effectivePayoutAmount.toLocaleString()} $TEE！
+                          </span>
+                        </div>
+                        <p className="text-xs text-emerald-200/90 font-mono">
+                          你的預測：【{triathlonConfirmedChoice}】
+                        </p>
+                      </div>
+                    ) : triathlonConfirmedChoice ? (
+                      <div className="w-full p-4 rounded-xl bg-gray-900/60 border border-gray-800 text-center space-y-1">
+                        <div className="text-xs font-bold text-gray-300">
+                          你的預測為【{triathlonConfirmedChoice}】，本次未達獲獎門檻。感謝熱情參與！
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="w-full p-4 rounded-xl bg-gray-900/60 border border-gray-800 text-center space-y-1">
+                        <div className="text-xs font-bold text-gray-400">
+                          本企劃已圓滿結算，感謝大家的熱情支持！
+                        </div>
+                      </div>
+                    )
+                  ) : (
+                    triathlonConfirmedChoice ? (
+                      <div className="w-full p-3.5 rounded-xl bg-[#142320]/60 border border-[#00FFA3]/40 text-center">
+                        <p className="text-xs text-gray-300 font-mono">
+                          你在本企劃中留下的預測選擇：<span className="text-[#00FFA3] font-bold">【{triathlonConfirmedChoice}】</span>
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="w-full p-3.5 rounded-xl bg-gray-900/60 border border-gray-800 text-center">
+                        <p className="text-xs text-gray-400 font-mono">
+                          你未於截止前參與本企劃預測（賽事已圓滿落幕）
+                        </p>
+                      </div>
+                    )
+                  )}
+
+                  {/* 落幕提示條 */}
+                  <div className="w-full py-3 px-4 rounded-xl font-black text-xs bg-[#12161f] border border-gray-800 text-gray-400 select-none flex items-center justify-center gap-2">
+                    <Trophy className="w-4 h-4 text-amber-500/70" />
+                    <span>本特別企劃已圓滿落幕，感謝所有玩家的熱情參與！</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ═══════════════ 書籤 2：ゆび相撲大会 預測 ═══════════════ */}
           <div className="w-full rounded-2xl border border-gray-800/90 bg-gray-900/30 overflow-hidden shadow-xl backdrop-blur-md transition-all">
             {/* 書籤頂部觸發列 */}
             <div
@@ -1133,7 +813,7 @@ export default function EventsPage() {
             )}
           </div>
 
-          {/* ═══════════════ 書籤 2：JUMP KING HOLORACE ═══════════════ */}
+          {/* ═══════════════ 書籤 3：JUMP KING HOLORACE ═══════════════ */}
           <div className="w-full rounded-2xl border border-gray-800/90 bg-gray-900/30 overflow-hidden shadow-xl backdrop-blur-md transition-all">
             {/* 書籤頂部觸發列 */}
             <div
@@ -1313,7 +993,7 @@ export default function EventsPage() {
             )}
           </div>
 
-          {/* ═══════════════ 書籤 3：ホロライブ甲子園2026 ═══════════════ */}
+          {/* ═══════════════ 書籤 4：ホロライブ甲子園2026 ═══════════════ */}
           <div className="w-full rounded-2xl border border-gray-800/90 bg-gray-900/30 overflow-hidden shadow-xl backdrop-blur-md transition-all">
             {/* 書籤頂部觸發列 */}
             <div

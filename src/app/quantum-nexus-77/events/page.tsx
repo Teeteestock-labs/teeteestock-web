@@ -110,7 +110,7 @@ export default async function AdminEventsPage() {
     return <AdminLoginForm />;
   }
 
-  // 1. 取得 ホロドリトライアスロン 三連單（當前進行中特別企劃）
+  // 1. 取得 ホロドリトライアスロン 三連單（歷屆企劃）
   const triathlonData = await loadEventData(
     HOLO_TRIATHLON_EVENT_ID,
     TRIATHLON_CONTESTANT_NAMES,
