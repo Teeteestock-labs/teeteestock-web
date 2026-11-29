@@ -609,7 +609,7 @@ export default function EventsPage() {
                     預測時間至 {HOLO_YEAR_END_CUP_DEADLINE_TEXT} 截止
                   </span>
                   <span className="text-[11px] text-gray-300 font-mono block leading-relaxed">
-                    A組、B組、C組、總冠軍四組可各自選擇玩法並獨立鎖定，各組獨立對獎並累計全額發放對應 $TEE 獎金（無須均分）。
+                    A組、B組、C組、總預測四組可各自選擇玩法並獨立鎖定，各組獨立對獎並累計全額發放對應 $TEE 獎金（無須均分）。
                   </span>
                 </div>
               </div>
@@ -636,7 +636,56 @@ export default function EventsPage() {
             )}
           </div>
 
-          {/* ── 四組獨立預測區塊（A組、B組、C組、總冠軍） ── */}
+          {/* ── 玩法獎金對照表 ── */}
+          <div className="w-full mb-5 rounded-2xl bg-gradient-to-b from-[#131823] via-[#0e121b] to-[#0a0d14] border border-amber-500/30 shadow-xl overflow-hidden text-left">
+            <div className="w-full overflow-x-auto" tabIndex={0}>
+              <table className="w-full border-collapse text-xs sm:text-sm">
+                <caption className="sr-only">[ホロ年末CUP2026] 玩法獎金對照表</caption>
+                <thead>
+                  <tr className="bg-amber-500/10 border-b border-amber-500/25">
+                    <th
+                      scope="col"
+                      className="py-3 px-3.5 sm:px-4 text-left font-black text-amber-200 whitespace-nowrap"
+                    >
+                      玩法
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-3 px-3.5 sm:px-4 text-right font-black text-amber-200 whitespace-nowrap"
+                    >
+                      分組賽獎金
+                    </th>
+                    <th
+                      scope="col"
+                      className="py-3 px-3.5 sm:px-4 text-right font-black text-amber-200 whitespace-nowrap"
+                    >
+                      總預測獎金
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-800/80">
+                  {YEAR_END_CUP_BET_TYPES.map((bt) => (
+                    <tr key={bt.id} className="hover:bg-amber-500/5 transition-colors">
+                      <th
+                        scope="row"
+                        className="py-2.5 px-3.5 sm:px-4 text-left font-bold text-white whitespace-nowrap"
+                      >
+                        {bt.label}
+                      </th>
+                      <td className="py-2.5 px-3.5 sm:px-4 text-right font-mono font-bold text-amber-100 tabular-nums whitespace-nowrap">
+                        {bt.groupPrize.toLocaleString()} $TEE
+                      </td>
+                      <td className="py-2.5 px-3.5 sm:px-4 text-right font-mono font-black text-[#FFD700] tabular-nums whitespace-nowrap">
+                        {bt.overallPrize.toLocaleString()} $TEE
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* ── 四組獨立預測區塊（A組、B組、C組、總預測） ── */}
           <div className="w-full space-y-4">
             {YEAR_END_CUP_GROUPS.map((group) => {
               const draft = yearEndCupDrafts[group.key];

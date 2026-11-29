@@ -684,7 +684,7 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                 <div className="p-4 rounded-xl bg-gray-950/60 border border-amber-500/30 space-y-4">
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <span className="text-xs font-black text-amber-300">
-                      指定四組最終前三名結果（A組、B組、C組、總冠軍皆選滿後方可統一結算發放）
+                      指定四組最終前三名結果（A組、B組、C組、總預測皆選滿後方可統一結算發放）
                     </span>
                     {!isSettled && selectedChampion && (
                       <button

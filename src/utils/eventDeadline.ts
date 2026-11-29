@@ -236,7 +236,7 @@ export const YEAR_END_CUP_GROUPS: readonly YearEndCupGroupConfig[] = [
   { key: 'A', label: 'A組', contestants: YEAR_END_CUP_GROUP_A, count: 11 },
   { key: 'B', label: 'B組', contestants: YEAR_END_CUP_GROUP_B, count: 10 },
   { key: 'C', label: 'C組', contestants: YEAR_END_CUP_GROUP_C, count: 10 },
-  { key: 'overall', label: '總冠軍', contestants: YEAR_END_CUP_OVERALL, count: 31 },
+  { key: 'overall', label: '總預測', contestants: YEAR_END_CUP_OVERALL, count: 31 },
 ] as const;
 
 export type YearEndCupBetType =
@@ -253,7 +253,8 @@ export interface YearEndCupBetTypeConfig {
   label: string;
   description: string;
   pickLabels: readonly string[];
-  calcPrize: (groupKey: YearEndCupGroupKey, n: number) => number;
+  groupPrize: number;
+  overallPrize: number;
 }
 
 export const YEAR_END_CUP_BET_TYPES: readonly YearEndCupBetTypeConfig[] = [
@@ -262,52 +263,56 @@ export const YEAR_END_CUP_BET_TYPES: readonly YearEndCupBetTypeConfig[] = [
     label: '複勝（Place）',
     description: '選擇 1 位選手，只要進入該組前 3 名即中獎。',
     pickLabels: ['預測1'],
-    calcPrize: () => 2000,
+    groupPrize: 2000,
+    overallPrize: 2000,
   },
   {
     id: 'win',
     label: '単勝（Win）',
     description: '選擇 1 位選手，該選手拿下該組第 1 名即中獎。',
     pickLabels: ['第一名'],
-    calcPrize: () => 6000,
+    groupPrize: 6000,
+    overallPrize: 6000,
   },
   {
     id: 'wide',
     label: 'ワイド（Quinella Place）',
     description: '選擇 2 位選手，兩人皆進入該組前 3 名即中獎（順序不拘）。',
     pickLabels: ['預測1', '預測2'],
-    calcPrize: (_groupKey: YearEndCupGroupKey, n: number) => 1000 * (n - 1),
+    groupPrize: 10000,
+    overallPrize: 30000,
   },
   {
     id: 'quinella',
     label: '馬連（Quinella）',
     description: '選擇 2 位選手，兩人包辦該組前 2 名即中獎（順序不拘）。',
     pickLabels: ['預測1', '預測2'],
-    calcPrize: (_groupKey: YearEndCupGroupKey, n: number) => 3000 * (n - 1),
+    groupPrize: 30000,
+    overallPrize: 90000,
   },
   {
     id: 'exacta',
     label: '馬単（Exacta）',
     description: '選擇 2 位選手，依序命中該組第 1 名與第 2 名即中獎。',
     pickLabels: ['第一名', '第二名'],
-    calcPrize: (groupKey: YearEndCupGroupKey, n: number) =>
-      groupKey === 'overall' ? 200000 : 6000 * (n - 1),
+    groupPrize: 60000,
+    overallPrize: 200000,
   },
   {
     id: 'trio',
     label: '三連複（Trio）',
     description: '選擇 3 位選手，三人包辦該組前 3 名即中獎（順序不拘）。',
     pickLabels: ['預測1', '預測2', '預測3'],
-    calcPrize: (groupKey: YearEndCupGroupKey, n: number) =>
-      groupKey === 'overall' ? 500000 : 1000 * (n - 1) * (n - 2),
+    groupPrize: 90000,
+    overallPrize: 500000,
   },
   {
     id: 'trifecta',
     label: '三連単（Trifecta）',
     description: '選擇 3 位選手，依序精準命中該組第 1、2、3 名即中獎。',
     pickLabels: ['第一名', '第二名', '第三名'],
-    calcPrize: (groupKey: YearEndCupGroupKey, n: number) =>
-      groupKey === 'overall' ? HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE : 6000 * (n - 1) * (n - 2),
+    groupPrize: 540000,
+    overallPrize: HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE,
   },
 ] as const;
 
@@ -337,7 +342,7 @@ export function getYearEndCupPrize(
   const group = getYearEndCupGroupConfig(groupKey);
   const bet = getYearEndCupBetTypeConfig(betType);
   if (!group || !bet) return 0;
-  return bet.calcPrize(group.key, group.count);
+  return group.key === 'overall' ? bet.overallPrize : bet.groupPrize;
 }
 
 /**

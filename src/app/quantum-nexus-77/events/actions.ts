@@ -53,7 +53,7 @@ export async function settleChampionAction(eventId: string = HOLO_YEAR_END_CUP_E
   if (isYearEndCup) {
     const parsedWinning = parseYearEndCupWinningResult(champion);
     if (!parsedWinning) {
-      return { success: false, error: '請為 A組、B組、C組、總冠軍 各選出 3 位不重複的最終前三名。' };
+      return { success: false, error: '請為 A組、B組、C組、總預測 各選出 3 位不重複的最終前三名。' };
     }
     normalizedChampion = JSON.stringify(parsedWinning);
   } else if (isTriathlon) {
