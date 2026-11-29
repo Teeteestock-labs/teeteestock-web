@@ -24,6 +24,7 @@ import {
   YEAR_END_CUP_GROUPS,
   YEAR_END_CUP_BET_TYPES,
   getYearEndCupBetTypeConfig,
+  getYearEndCupPrize,
   parseYearEndCupUserPredictions,
   type YearEndCupGroupKey,
   type YearEndCupBetType,
@@ -734,7 +735,7 @@ export default function EventsPage() {
                           {betConfig.label}
                         </span>
                         <span className="text-xs sm:text-sm font-black text-[#FFD700]">
-                          可獲得獎金：{betConfig.calcPrize(group.count).toLocaleString()} $TEE
+                          可獲得獎金：{getYearEndCupPrize(group.key, betConfig.id).toLocaleString()} $TEE
                         </span>
                       </div>
                       <p className="text-[11px] text-gray-300 leading-relaxed">

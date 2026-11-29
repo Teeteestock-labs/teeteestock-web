@@ -6,6 +6,7 @@ import { settleChampionAction, toggleEventLockAction, toggleEventArchiveAction }
 import {
   HOLO_TRIATHLON_EVENT_ID,
   HOLO_YEAR_END_CUP_EVENT_ID,
+  HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE,
   TRIATHLON_CONTESTANTS,
   YEAR_END_CUP_GROUPS,
   type YearEndCupGroupKey,
@@ -225,7 +226,7 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
         settledAt: result.settledAt ? new Date(result.settledAt).toISOString() : new Date().toISOString(),
         winnerCount: result.winnerCount,
         totalPayout: result.totalPayout,
-        prize: isYearEndCup ? 5220000 : isTriathlon ? 15000 : payoutPerWinner,
+        prize: isYearEndCup ? HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE : isTriathlon ? 15000 : payoutPerWinner,
       }));
 
       setShowConfirmModal(false);
@@ -400,7 +401,9 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                 <span className="text-gray-500">ID: {data.id}</span>
                 <span className="text-gray-700">•</span>
                 {isYearEndCup ? (
-                  <span className="text-amber-200">四組獨立固定獎勵（最高單組 5,220,000 $TEE）</span>
+                  <span className="text-amber-200">
+                    四組獨立固定獎勵（最高單組 {HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE.toLocaleString()} $TEE）
+                  </span>
                 ) : isTriathlon ? (
                   <span className="text-amber-200">最高獎勵 15,000 $TEE（階級固定發放）</span>
                 ) : isDynamic ? (
@@ -567,7 +570,7 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                   <Coins className="w-5 h-5 text-amber-400" />
                   <span className="text-2xl font-black text-[#FFD700]">
                     {isYearEndCup
-                      ? "5,220,000"
+                      ? HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE.toLocaleString()
                       : isTriathlon
                       ? "15,000"
                       : isDynamic
@@ -578,7 +581,7 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                 </div>
                 <span className="text-[11px] text-gray-500 mt-2">
                   {isYearEndCup
-                    ? "依 A(11) / B(10) / C(10) / 總冠軍(31) 比例全額發放"
+                    ? "依各組與玩法固定獎金累加全額發放"
                     : isTriathlon
                     ? "順序全中15,000 / 全中錯序7,500 / 第一名2,500"
                     : isDynamic

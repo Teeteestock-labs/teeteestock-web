@@ -7,6 +7,7 @@ import {
   HOLO_TRIATHLON_TITLE,
   HOLO_YEAR_END_CUP_EVENT_ID,
   HOLO_YEAR_END_CUP_TITLE,
+  HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE,
 } from '@/utils/eventDeadline';
 
 let isSchemaPatched = false;
@@ -61,7 +62,7 @@ export async function getOrSyncSpecialEvent(eventId: string = HOLO_YEAR_END_CUP_
   }
 
   const defaultPrize = isYearEndCup
-    ? 5220000.0
+    ? HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE
     : isTriathlon
     ? 15000.0
     : isYubiSumo || isJumpKing
@@ -139,6 +140,21 @@ export async function getOrSyncSpecialEvent(eventId: string = HOLO_YEAR_END_CUP_
       specialEvent = {
         ...specialEvent,
         title: defaultTitle,
+      };
+    }
+  } else if (isYearEndCup && specialEvent && !specialEvent.isSettled && specialEvent.prize !== defaultPrize) {
+    // 4. 同步尚未結算的 [ホロ年末CUP2026] 最高單組參考獎金
+    try {
+      specialEvent = await prisma.specialEvent.update({
+        where: { id: eventId },
+        data: {
+          prize: defaultPrize,
+        },
+      });
+    } catch {
+      specialEvent = {
+        ...specialEvent,
+        prize: defaultPrize,
       };
     }
   }

@@ -11,6 +11,7 @@ import {
   HOLO_YEAR_END_CUP_EVENT_ID,
   HOLO_TRIATHLON_TITLE,
   HOLO_YEAR_END_CUP_TITLE,
+  HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE,
   getValidChoicesForEvent,
   calculateDynamicEventPool,
   calculatePrizePerWinner,
@@ -134,7 +135,7 @@ export async function settleChampionAction(eventId: string = HOLO_YEAR_END_CUP_E
           create: {
             id: eventId,
             title: existing?.title || defaultTitle,
-            prize: 5220000.0,
+            prize: HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE,
             winningChoice: normalizedChampion,
             isLocked: true,
             isSettled: true,
@@ -144,7 +145,7 @@ export async function settleChampionAction(eventId: string = HOLO_YEAR_END_CUP_E
           },
           update: {
             winningChoice: normalizedChampion,
-            prize: 5220000.0,
+            prize: HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE,
             isLocked: true,
             isSettled: true,
             settledAt: new Date(),

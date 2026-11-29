@@ -11,6 +11,7 @@ import {
   YUBI_SUMO_LIVE_URL,
   HOLO_TRIATHLON_LIVE_URL,
   HOLO_YEAR_END_CUP_LIVE_URL,
+  HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE,
   TRIATHLON_CONTESTANTS,
   getValidChoicesForEvent,
   calculateDynamicEventPool,
@@ -97,7 +98,7 @@ export async function GET(request: Request) {
 
     const isDynamicPool = targetEventId === YUBI_SUMO_EVENT_ID || targetEventId === JUMP_KING_EVENT_ID;
     const totalPool = isYearEndCup
-      ? 5220000
+      ? HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE
       : isTriathlon
       ? 15000
       : isDynamicPool
@@ -128,7 +129,7 @@ export async function GET(request: Request) {
             yearEndCupEval,
           }
         : {}),
-      prize: specialEvent?.prize || (isYearEndCup ? 5220000.0 : isTriathlon ? 15000.0 : 5000.0),
+      prize: specialEvent?.prize || (isYearEndCup ? HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE : isTriathlon ? 15000.0 : 5000.0),
       totalPool,
       totalPredictions,
       choices: getValidChoicesForEvent(targetEventId),

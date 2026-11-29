@@ -12,6 +12,7 @@ export const YUBI_SUMO_LIVE_URL: string | null = null; // 官方直播連結公�
 export const HOLO_TRIATHLON_LIVE_URL: string | null = null;
 export const HOLO_YEAR_END_CUP_LIVE_URL: string | null = null;
 export const HOLO_YEAR_END_CUP_DEADLINE_TEXT = '12/18 00:00 UTC+8';
+export const HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE = 1000000;
 
 export interface TriathlonContestant {
   id: string;
@@ -252,7 +253,7 @@ export interface YearEndCupBetTypeConfig {
   label: string;
   description: string;
   pickLabels: readonly string[];
-  calcPrize: (n: number) => number;
+  calcPrize: (groupKey: YearEndCupGroupKey, n: number) => number;
 }
 
 export const YEAR_END_CUP_BET_TYPES: readonly YearEndCupBetTypeConfig[] = [
@@ -275,35 +276,38 @@ export const YEAR_END_CUP_BET_TYPES: readonly YearEndCupBetTypeConfig[] = [
     label: 'ワイド（Quinella Place）',
     description: '選擇 2 位選手，兩人皆進入該組前 3 名即中獎（順序不拘）。',
     pickLabels: ['預測1', '預測2'],
-    calcPrize: (n: number) => 1000 * (n - 1),
+    calcPrize: (_groupKey: YearEndCupGroupKey, n: number) => 1000 * (n - 1),
   },
   {
     id: 'quinella',
     label: '馬連（Quinella）',
     description: '選擇 2 位選手，兩人包辦該組前 2 名即中獎（順序不拘）。',
     pickLabels: ['預測1', '預測2'],
-    calcPrize: (n: number) => 3000 * (n - 1),
+    calcPrize: (_groupKey: YearEndCupGroupKey, n: number) => 3000 * (n - 1),
   },
   {
     id: 'exacta',
     label: '馬単（Exacta）',
     description: '選擇 2 位選手，依序命中該組第 1 名與第 2 名即中獎。',
     pickLabels: ['第一名', '第二名'],
-    calcPrize: (n: number) => 6000 * (n - 1),
+    calcPrize: (groupKey: YearEndCupGroupKey, n: number) =>
+      groupKey === 'overall' ? 200000 : 6000 * (n - 1),
   },
   {
     id: 'trio',
     label: '三連複（Trio）',
     description: '選擇 3 位選手，三人包辦該組前 3 名即中獎（順序不拘）。',
     pickLabels: ['預測1', '預測2', '預測3'],
-    calcPrize: (n: number) => 1000 * (n - 1) * (n - 2),
+    calcPrize: (groupKey: YearEndCupGroupKey, n: number) =>
+      groupKey === 'overall' ? 500000 : 1000 * (n - 1) * (n - 2),
   },
   {
     id: 'trifecta',
     label: '三連単（Trifecta）',
     description: '選擇 3 位選手，依序精準命中該組第 1、2、3 名即中獎。',
     pickLabels: ['第一名', '第二名', '第三名'],
-    calcPrize: (n: number) => 6000 * (n - 1) * (n - 2),
+    calcPrize: (groupKey: YearEndCupGroupKey, n: number) =>
+      groupKey === 'overall' ? HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE : 6000 * (n - 1) * (n - 2),
   },
 ] as const;
 
@@ -333,7 +337,7 @@ export function getYearEndCupPrize(
   const group = getYearEndCupGroupConfig(groupKey);
   const bet = getYearEndCupBetTypeConfig(betType);
   if (!group || !bet) return 0;
-  return bet.calcPrize(group.count);
+  return bet.calcPrize(group.key, group.count);
 }
 
 /**

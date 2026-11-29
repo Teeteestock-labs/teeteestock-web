@@ -14,6 +14,7 @@ import {
   YUBI_SUMO_LIVE_URL,
   HOLO_TRIATHLON_LIVE_URL,
   HOLO_YEAR_END_CUP_LIVE_URL,
+  HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE,
   JUMP_KING_CHOICES,
   YUBI_SUMO_CHOICES,
   TRIATHLON_CONTESTANT_NAMES,
@@ -86,7 +87,7 @@ async function loadEventData(
   }));
 
   const totalPool = isYearEndCup
-    ? 5220000
+    ? HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE
     : isTriathlon
     ? 15000
     : isDynamic
