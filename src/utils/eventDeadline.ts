@@ -207,23 +207,75 @@ export function evaluateTriathlonPayout(
 // ── [ホロ年末CUP2026] 預測 規格與計分邏輯 ──
 export type YearEndCupGroupKey = 'A' | 'B' | 'C' | 'overall';
 
-export const YEAR_END_CUP_GROUP_A: readonly string[] = Array.from(
-  { length: 11 },
-  (_, i) => `選手 ${i + 1}`
+export interface YearEndCupContestant {
+  jp: string;
+  en: string;
+}
+
+export const YEAR_END_CUP_GROUP_A_CONTESTANTS: readonly YearEndCupContestant[] = [
+  { jp: '白上フブキ', en: 'Shirakami Fubuki' },
+  { jp: '姫森ルーナ', en: 'Himemori Luna' },
+  { jp: '鈴鳴つづり', en: 'Suzuna Tsuzuri' },
+  { jp: 'アーニャ・メルフィッサ', en: 'Anya Melfissa' },
+  { jp: 'アキ・ローゼンタール', en: 'Aki Rosenthal' },
+  { jp: '一伊那尓栖', en: "Ninomae Ina'nis" },
+  { jp: '一条莉々華', en: 'Ichijou Ririka' },
+  { jp: '星街すいせい', en: 'Hoshimachi Suisei' },
+  { jp: '雪花ラミィ', en: 'Yukihana Lamy' },
+  { jp: '大神ミオ', en: 'Ookami Mio' },
+  { jp: '桃鈴ねね', en: 'Momosuzu Nene' },
+] as const;
+
+export const YEAR_END_CUP_GROUP_B_CONTESTANTS: readonly YearEndCupContestant[] = [
+  { jp: '白銀ノエル', en: 'Shirogane Noel' },
+  { jp: '百鬼あやめ', en: 'Nakiri Ayame' },
+  { jp: 'ハコス・ベールズ', en: 'Hakos Baelz' },
+  { jp: '響咲リオナ', en: 'Isaki Riona' },
+  { jp: '古石ビジュー', en: 'Koseki Bijou' },
+  { jp: '轟はじめ', en: 'Todoroki Hajime' },
+  { jp: '森カリオペ', en: 'Mori Calliope' },
+  { jp: '水宮枢', en: 'Mizumiya Su' },
+  { jp: '兎田ぺこら', en: 'Usada Pekora' },
+  { jp: '熱千めら', en: 'Achichi Mela' },
+] as const;
+
+export const YEAR_END_CUP_GROUP_C_CONTESTANTS: readonly YearEndCupContestant[] = [
+  { jp: '博衣こより', en: 'Hakui Koyori' },
+  { jp: '風真いろは', en: 'Kazama Iroha' },
+  { jp: '綺々羅々ヴィヴィ', en: 'Kikirara Vivi' },
+  { jp: 'IRyS', en: 'IRyS' },
+  { jp: 'さくらみこ', en: 'Sakura Miko' },
+  { jp: 'フワワ・アビスガード', en: 'Fuwawa Abyssgard' },
+  { jp: '夏色まつり', en: 'Natsuiro Matsuri' },
+  { jp: '儒烏風亭らでん', en: 'Juufuutei Raden' },
+  { jp: '大空スバル', en: 'Oozora Subaru' },
+  { jp: '猫又おかゆ', en: 'Nekomata Okayu' },
+] as const;
+
+export const YEAR_END_CUP_OVERALL_CONTESTANTS: readonly YearEndCupContestant[] = [
+  ...YEAR_END_CUP_GROUP_A_CONTESTANTS,
+  ...YEAR_END_CUP_GROUP_B_CONTESTANTS,
+  ...YEAR_END_CUP_GROUP_C_CONTESTANTS,
+] as const;
+
+const YEAR_END_CUP_CONTESTANT_MAP = new Map<string, YearEndCupContestant>(
+  YEAR_END_CUP_OVERALL_CONTESTANTS.map((c) => [c.jp, c])
 );
-export const YEAR_END_CUP_GROUP_B: readonly string[] = Array.from(
-  { length: 10 },
-  (_, i) => `選手 ${i + 12}`
-);
-export const YEAR_END_CUP_GROUP_C: readonly string[] = Array.from(
-  { length: 10 },
-  (_, i) => `選手 ${i + 22}`
-);
-export const YEAR_END_CUP_OVERALL: readonly string[] = [
-  ...YEAR_END_CUP_GROUP_A,
-  ...YEAR_END_CUP_GROUP_B,
-  ...YEAR_END_CUP_GROUP_C,
-];
+
+export function formatYearEndCupContestantLabel(name: string): string {
+  const item = YEAR_END_CUP_CONTESTANT_MAP.get(name);
+  if (!item) return name;
+  return item.jp === item.en ? item.jp : `${item.jp} (${item.en})`;
+}
+
+export const YEAR_END_CUP_GROUP_A: readonly string[] =
+  YEAR_END_CUP_GROUP_A_CONTESTANTS.map((c) => c.jp);
+export const YEAR_END_CUP_GROUP_B: readonly string[] =
+  YEAR_END_CUP_GROUP_B_CONTESTANTS.map((c) => c.jp);
+export const YEAR_END_CUP_GROUP_C: readonly string[] =
+  YEAR_END_CUP_GROUP_C_CONTESTANTS.map((c) => c.jp);
+export const YEAR_END_CUP_OVERALL: readonly string[] =
+  YEAR_END_CUP_OVERALL_CONTESTANTS.map((c) => c.jp);
 
 export interface YearEndCupGroupConfig {
   key: YearEndCupGroupKey;
@@ -233,10 +285,10 @@ export interface YearEndCupGroupConfig {
 }
 
 export const YEAR_END_CUP_GROUPS: readonly YearEndCupGroupConfig[] = [
-  { key: 'A', label: 'A組', contestants: YEAR_END_CUP_GROUP_A, count: 11 },
-  { key: 'B', label: 'B組', contestants: YEAR_END_CUP_GROUP_B, count: 10 },
-  { key: 'C', label: 'C組', contestants: YEAR_END_CUP_GROUP_C, count: 10 },
-  { key: 'overall', label: '總預測', contestants: YEAR_END_CUP_OVERALL, count: 31 },
+  { key: 'A', label: 'A組', contestants: YEAR_END_CUP_GROUP_A, count: YEAR_END_CUP_GROUP_A.length },
+  { key: 'B', label: 'B組', contestants: YEAR_END_CUP_GROUP_B, count: YEAR_END_CUP_GROUP_B.length },
+  { key: 'C', label: 'C組', contestants: YEAR_END_CUP_GROUP_C, count: YEAR_END_CUP_GROUP_C.length },
+  { key: 'overall', label: '總預測', contestants: YEAR_END_CUP_OVERALL, count: YEAR_END_CUP_OVERALL.length },
 ] as const;
 
 export type YearEndCupBetType =

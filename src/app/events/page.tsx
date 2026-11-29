@@ -25,6 +25,7 @@ import {
   YEAR_END_CUP_BET_TYPES,
   getYearEndCupBetTypeConfig,
   getYearEndCupPrize,
+  formatYearEndCupContestantLabel,
   parseYearEndCupUserPredictions,
   type YearEndCupGroupKey,
   type YearEndCupBetType,
@@ -822,17 +823,44 @@ export default function EventsPage() {
                               className="w-full rounded-xl bg-[#0b0f17] border border-gray-700/80 px-3 py-2.5 text-xs font-bold text-white focus:outline-none focus:border-[#00FFA3] transition-colors disabled:opacity-60 cursor-pointer"
                             >
                               <option value="">請選擇選手</option>
-                              {group.contestants.map((name) => {
-                                const isPickedElsewhere = draft.picks.some(
-                                  (p, otherIdx) => otherIdx !== idx && p === name
-                                );
-                                return (
-                                  <option key={name} value={name} disabled={isPickedElsewhere}>
-                                    {name}
-                                    {isPickedElsewhere ? "（已於他欄選擇）" : ""}
-                                  </option>
-                                );
-                              })}
+                              {group.key === "overall"
+                                ? YEAR_END_CUP_GROUPS.filter((g) => g.key !== "overall").map(
+                                    (subGroup) => (
+                                      <optgroup
+                                        key={subGroup.key}
+                                        label={subGroup.label}
+                                        className="bg-[#0b0f17] text-amber-300"
+                                      >
+                                        {subGroup.contestants.map((name) => {
+                                          const isPickedElsewhere = draft.picks.some(
+                                            (p, otherIdx) => otherIdx !== idx && p === name
+                                          );
+                                          return (
+                                            <option
+                                              key={name}
+                                              value={name}
+                                              disabled={isPickedElsewhere}
+                                              className="bg-[#0b0f17] text-white"
+                                            >
+                                              {formatYearEndCupContestantLabel(name)}
+                                              {isPickedElsewhere ? "（已於他欄選擇）" : ""}
+                                            </option>
+                                          );
+                                        })}
+                                      </optgroup>
+                                    )
+                                  )
+                                : group.contestants.map((name) => {
+                                    const isPickedElsewhere = draft.picks.some(
+                                      (p, otherIdx) => otherIdx !== idx && p === name
+                                    );
+                                    return (
+                                      <option key={name} value={name} disabled={isPickedElsewhere}>
+                                        {formatYearEndCupContestantLabel(name)}
+                                        {isPickedElsewhere ? "（已於他欄選擇）" : ""}
+                                      </option>
+                                    );
+                                  })}
                             </select>
                           </div>
                         );

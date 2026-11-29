@@ -17,6 +17,7 @@ import {
   evaluateYearEndCupTotalPayout,
   formatYearEndCupChoiceSummary,
   formatYearEndCupWinningSummary,
+  formatYearEndCupContestantLabel,
 } from "@/utils/eventDeadline";
 
 export interface OptionStat {
@@ -717,11 +718,25 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                                 className="w-full bg-gray-950 border border-gray-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400 disabled:opacity-60"
                               >
                                 <option value="">-- 第 {slotIdx + 1} 名 --</option>
-                                {group.contestants.map((name) => (
-                                  <option key={name} value={name}>
-                                    {name}
-                                  </option>
-                                ))}
+                                {group.key === "overall"
+                                  ? YEAR_END_CUP_GROUPS.filter((g) => g.key !== "overall").map((subGroup) => (
+                                      <optgroup
+                                        key={subGroup.key}
+                                        label={subGroup.label}
+                                        className="bg-gray-950 text-amber-300"
+                                      >
+                                        {subGroup.contestants.map((name) => (
+                                          <option key={name} value={name} className="bg-gray-950 text-white">
+                                            {formatYearEndCupContestantLabel(name)}
+                                          </option>
+                                        ))}
+                                      </optgroup>
+                                    ))
+                                  : group.contestants.map((name) => (
+                                      <option key={name} value={name}>
+                                        {formatYearEndCupContestantLabel(name)}
+                                      </option>
+                                    ))}
                               </select>
                             </div>
                           ))}
