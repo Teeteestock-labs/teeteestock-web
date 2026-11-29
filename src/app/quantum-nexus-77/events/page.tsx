@@ -9,15 +9,19 @@ import {
   JUMP_KING_EVENT_ID,
   YUBI_SUMO_EVENT_ID,
   HOLO_TRIATHLON_EVENT_ID,
+  HOLO_YEAR_END_CUP_EVENT_ID,
   JUMP_KING_LIVE_URL,
   YUBI_SUMO_LIVE_URL,
   HOLO_TRIATHLON_LIVE_URL,
+  HOLO_YEAR_END_CUP_LIVE_URL,
   JUMP_KING_CHOICES,
   YUBI_SUMO_CHOICES,
   TRIATHLON_CONTESTANT_NAMES,
+  YEAR_END_CUP_GROUPS,
   VALID_SCHOOL_CHOICES,
   calculateDynamicEventPool,
   parseTriathlonTrifecta,
+  parseYearEndCupUserPredictions,
 } from '@/utils/eventDeadline';
 import { getOrSyncSpecialEvent } from '@/lib/specialEvent';
 import AdminEventsClient, { type EventData } from './AdminEventsClient';
@@ -43,9 +47,17 @@ async function loadEventData(
   for (const choice of choices) {
     countsMap.set(choice, 0);
   }
+  const isYearEndCup = eventId === HOLO_YEAR_END_CUP_EVENT_ID;
   const isTriathlon = eventId === HOLO_TRIATHLON_EVENT_ID;
   for (const p of allPredictions) {
-    if (isTriathlon) {
+    if (isYearEndCup) {
+      const parsed = parseYearEndCupUserPredictions(p.choice);
+      for (const group of YEAR_END_CUP_GROUPS) {
+        if (parsed[group.key]) {
+          countsMap.set(group.label, (countsMap.get(group.label) || 0) + 1);
+        }
+      }
+    } else if (isTriathlon) {
       const parsed = parseTriathlonTrifecta(p.choice);
       if (parsed) {
         for (const name of parsed) {
@@ -73,7 +85,9 @@ async function loadEventData(
     createdAt: p.createdAt.toISOString(),
   }));
 
-  const totalPool = isTriathlon
+  const totalPool = isYearEndCup
+    ? 5220000
+    : isTriathlon
     ? 15000
     : isDynamic
     ? calculateDynamicEventPool(totalPredictions)
@@ -97,7 +111,9 @@ async function loadEventData(
     totalPredictions,
     options,
     recentPredictions,
-    ...(isTriathlon ? { allPredictionChoices: allPredictions.map((p) => p.choice) } : {}),
+    ...(isTriathlon || isYearEndCup
+      ? { allPredictionChoices: allPredictions.map((p) => p.choice) }
+      : {}),
   };
 }
 
@@ -110,7 +126,15 @@ export default async function AdminEventsPage() {
     return <AdminLoginForm />;
   }
 
-  // 1. 取得 ホロドリトライアスロン 三連單（歷屆企劃）
+  // 1. 取得 [ホロ年末CUP2026] 預測（當前進行中特別企劃）
+  const yearEndCupData = await loadEventData(
+    HOLO_YEAR_END_CUP_EVENT_ID,
+    YEAR_END_CUP_GROUPS.map((g) => g.label),
+    false,
+    HOLO_YEAR_END_CUP_LIVE_URL
+  );
+
+  // 2. 取得 ホロドリトライアスロン 三連單（歷屆企劃）
   const triathlonData = await loadEventData(
     HOLO_TRIATHLON_EVENT_ID,
     TRIATHLON_CONTESTANT_NAMES,
@@ -118,7 +142,7 @@ export default async function AdminEventsPage() {
     HOLO_TRIATHLON_LIVE_URL
   );
 
-  // 2. 取得 ゆび相撲大会 預測（歷屆企劃）
+  // 3. 取得 ゆび相撲大会 預測（歷屆企劃）
   const yubiSumoData = await loadEventData(
     YUBI_SUMO_EVENT_ID,
     YUBI_SUMO_CHOICES,
@@ -126,7 +150,7 @@ export default async function AdminEventsPage() {
     YUBI_SUMO_LIVE_URL
   );
 
-  // 3. 取得 JUMP KING HOLORACE（歷屆企劃）
+  // 4. 取得 JUMP KING HOLORACE（歷屆企劃）
   const jumpKingData = await loadEventData(
     JUMP_KING_EVENT_ID,
     JUMP_KING_CHOICES,
@@ -134,7 +158,7 @@ export default async function AdminEventsPage() {
     JUMP_KING_LIVE_URL
   );
 
-  // 4. 取得甲子園 2026（歷屆已結束企劃）
+  // 5. 取得甲子園 2026（歷屆已結束企劃）
   const holoKoushienData = await loadEventData(
     HOLO_KOUSHIEN_EVENT_ID,
     VALID_SCHOOL_CHOICES,
@@ -178,13 +202,13 @@ export default async function AdminEventsPage() {
               特別企劃管理中樞
             </h1>
             <p className="text-xs text-gray-400 mt-1 font-mono">
-              社群重大賽事預測 · ホロドリトライアスロン 三連單 &amp; 歷屆企劃派彩管理
+              社群重大賽事預測 · [ホロ年末CUP2026] 預測 &amp; 歷屆企劃派彩管理
             </p>
           </div>
         </header>
 
         {/* Client Interface */}
-        <AdminEventsClient events={[triathlonData, yubiSumoData, jumpKingData, holoKoushienData]} />
+        <AdminEventsClient events={[yearEndCupData, triathlonData, yubiSumoData, jumpKingData, holoKoushienData]} />
       </div>
     </div>
   );

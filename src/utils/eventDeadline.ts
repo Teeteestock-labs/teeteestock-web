@@ -2,12 +2,16 @@ export const HOLO_KOUSHIEN_EVENT_ID = 'holo_koushien_2026';
 export const JUMP_KING_EVENT_ID = 'jump_king_holorace';
 export const YUBI_SUMO_EVENT_ID = 'yubi_sumo_tournament';
 export const HOLO_TRIATHLON_EVENT_ID = 'holo_triathlon_2026';
+export const HOLO_YEAR_END_CUP_EVENT_ID = 'holo_year_end_cup_2026';
 
 export const HOLO_TRIATHLON_TITLE = 'ホロドリトライアスロン 三連單';
+export const HOLO_YEAR_END_CUP_TITLE = '[ホロ年末CUP2026] 預測';
 
 export const JUMP_KING_LIVE_URL = 'https://www.youtube.com/watch?v=b6mcVgI0JjY';
 export const YUBI_SUMO_LIVE_URL: string | null = null; // 官方直播連結公布後更新
 export const HOLO_TRIATHLON_LIVE_URL: string | null = null;
+export const HOLO_YEAR_END_CUP_LIVE_URL: string | null = null;
+export const HOLO_YEAR_END_CUP_DEADLINE_TEXT = '12/18 00:00 UTC+8';
 
 export interface TriathlonContestant {
   id: string;
@@ -199,10 +203,376 @@ export function evaluateTriathlonPayout(
   return { tier: 'NONE', amount: 0, label: '未中獎' };
 }
 
+// ── [ホロ年末CUP2026] 預測 規格與計分邏輯 ──
+export type YearEndCupGroupKey = 'A' | 'B' | 'C' | 'overall';
+
+export const YEAR_END_CUP_GROUP_A: readonly string[] = Array.from(
+  { length: 11 },
+  (_, i) => `選手 ${i + 1}`
+);
+export const YEAR_END_CUP_GROUP_B: readonly string[] = Array.from(
+  { length: 10 },
+  (_, i) => `選手 ${i + 12}`
+);
+export const YEAR_END_CUP_GROUP_C: readonly string[] = Array.from(
+  { length: 10 },
+  (_, i) => `選手 ${i + 22}`
+);
+export const YEAR_END_CUP_OVERALL: readonly string[] = [
+  ...YEAR_END_CUP_GROUP_A,
+  ...YEAR_END_CUP_GROUP_B,
+  ...YEAR_END_CUP_GROUP_C,
+];
+
+export interface YearEndCupGroupConfig {
+  key: YearEndCupGroupKey;
+  label: string;
+  contestants: readonly string[];
+  count: number;
+}
+
+export const YEAR_END_CUP_GROUPS: readonly YearEndCupGroupConfig[] = [
+  { key: 'A', label: 'A組', contestants: YEAR_END_CUP_GROUP_A, count: 11 },
+  { key: 'B', label: 'B組', contestants: YEAR_END_CUP_GROUP_B, count: 10 },
+  { key: 'C', label: 'C組', contestants: YEAR_END_CUP_GROUP_C, count: 10 },
+  { key: 'overall', label: '總冠軍', contestants: YEAR_END_CUP_OVERALL, count: 31 },
+] as const;
+
+export type YearEndCupBetType =
+  | 'place'
+  | 'win'
+  | 'wide'
+  | 'quinella'
+  | 'exacta'
+  | 'trio'
+  | 'trifecta';
+
+export interface YearEndCupBetTypeConfig {
+  id: YearEndCupBetType;
+  label: string;
+  description: string;
+  pickLabels: readonly string[];
+  calcPrize: (n: number) => number;
+}
+
+export const YEAR_END_CUP_BET_TYPES: readonly YearEndCupBetTypeConfig[] = [
+  {
+    id: 'place',
+    label: '複勝（Place）',
+    description: '選擇 1 位選手，只要進入該組前 3 名即中獎。',
+    pickLabels: ['預測1'],
+    calcPrize: () => 2000,
+  },
+  {
+    id: 'win',
+    label: '単勝（Win）',
+    description: '選擇 1 位選手，該選手拿下該組第 1 名即中獎。',
+    pickLabels: ['第一名'],
+    calcPrize: () => 6000,
+  },
+  {
+    id: 'wide',
+    label: 'ワイド（Quinella Place）',
+    description: '選擇 2 位選手，兩人皆進入該組前 3 名即中獎（順序不拘）。',
+    pickLabels: ['預測1', '預測2'],
+    calcPrize: (n: number) => 1000 * (n - 1),
+  },
+  {
+    id: 'quinella',
+    label: '馬連（Quinella）',
+    description: '選擇 2 位選手，兩人包辦該組前 2 名即中獎（順序不拘）。',
+    pickLabels: ['預測1', '預測2'],
+    calcPrize: (n: number) => 3000 * (n - 1),
+  },
+  {
+    id: 'exacta',
+    label: '馬単（Exacta）',
+    description: '選擇 2 位選手，依序命中該組第 1 名與第 2 名即中獎。',
+    pickLabels: ['第一名', '第二名'],
+    calcPrize: (n: number) => 6000 * (n - 1),
+  },
+  {
+    id: 'trio',
+    label: '三連複（Trio）',
+    description: '選擇 3 位選手，三人包辦該組前 3 名即中獎（順序不拘）。',
+    pickLabels: ['預測1', '預測2', '預測3'],
+    calcPrize: (n: number) => 1000 * (n - 1) * (n - 2),
+  },
+  {
+    id: 'trifecta',
+    label: '三連単（Trifecta）',
+    description: '選擇 3 位選手，依序精準命中該組第 1、2、3 名即中獎。',
+    pickLabels: ['第一名', '第二名', '第三名'],
+    calcPrize: (n: number) => 6000 * (n - 1) * (n - 2),
+  },
+] as const;
+
+export interface YearEndCupGroupPrediction {
+  betType: YearEndCupBetType;
+  picks: string[];
+}
+
+export type YearEndCupUserPredictions = Partial<Record<YearEndCupGroupKey, YearEndCupGroupPrediction>>;
+export type YearEndCupWinningResult = Record<YearEndCupGroupKey, [string, string, string]>;
+
+export function getYearEndCupGroupConfig(groupKey: string): YearEndCupGroupConfig | undefined {
+  return YEAR_END_CUP_GROUPS.find((g) => g.key === groupKey);
+}
+
+export function getYearEndCupBetTypeConfig(betType: string): YearEndCupBetTypeConfig | undefined {
+  return YEAR_END_CUP_BET_TYPES.find((b) => b.id === betType);
+}
+
+/**
+ * 取得指定組別與玩法的固定獎金
+ */
+export function getYearEndCupPrize(
+  groupKey: YearEndCupGroupKey,
+  betType: YearEndCupBetType
+): number {
+  const group = getYearEndCupGroupConfig(groupKey);
+  const bet = getYearEndCupBetTypeConfig(betType);
+  if (!group || !bet) return 0;
+  return bet.calcPrize(group.count);
+}
+
+/**
+ * 驗證單一組別的預測輸入（組別、玩法、人數、組內合法選手與不可重複）
+ */
+export function validateYearEndCupGroupPrediction(
+  groupKey: string,
+  betType: string,
+  picks: unknown
+):
+  | { valid: true; groupKey: YearEndCupGroupKey; prediction: YearEndCupGroupPrediction }
+  | { valid: false; error: string } {
+  const group = getYearEndCupGroupConfig(groupKey);
+  if (!group) {
+    return { valid: false, error: '無效的預測組別。' };
+  }
+  const bet = getYearEndCupBetTypeConfig(betType);
+  if (!bet) {
+    return { valid: false, error: '請選擇有效的預測玩法。' };
+  }
+  if (!Array.isArray(picks) || picks.length !== bet.pickLabels.length) {
+    return {
+      valid: false,
+      error: `【${group.label}】${bet.label}需選擇 ${bet.pickLabels.length} 位選手。`,
+    };
+  }
+
+  const normalizedPicks = picks.map((p) => String(p).trim());
+  const seen = new Set<string>();
+  for (const p of normalizedPicks) {
+    if (!p || !group.contestants.includes(p)) {
+      return { valid: false, error: `【${group.label}】包含無效的選手選項。` };
+    }
+    if (seen.has(p)) {
+      return { valid: false, error: `【${group.label}】不可重複選擇同一位選手。` };
+    }
+    seen.add(p);
+  }
+
+  return {
+    valid: true,
+    groupKey: group.key,
+    prediction: {
+      betType: bet.id,
+      picks: normalizedPicks,
+    },
+  };
+}
+
+/**
+ * 解析玩家在 [ホロ年末CUP2026] 預測 的各組預測 JSON
+ */
+export function parseYearEndCupUserPredictions(
+  raw: string | null | undefined
+): YearEndCupUserPredictions {
+  if (!raw || typeof raw !== 'string') return {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const result: YearEndCupUserPredictions = {};
+    for (const group of YEAR_END_CUP_GROUPS) {
+      const entry = (parsed as Record<string, any>)[group.key];
+      if (!entry || typeof entry !== 'object') continue;
+      const checked = validateYearEndCupGroupPrediction(group.key, entry.betType, entry.picks);
+      if (checked.valid) {
+        result[group.key] = checked.prediction;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * 解析後台儲存之四組最終前三名結果 JSON
+ */
+export function parseYearEndCupWinningResult(
+  raw: string | YearEndCupWinningResult | null | undefined
+): YearEndCupWinningResult | null {
+  if (!raw) return null;
+  let obj: any = raw;
+  if (typeof raw === 'string') {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+
+  const result = {} as YearEndCupWinningResult;
+  for (const group of YEAR_END_CUP_GROUPS) {
+    const arr = obj[group.key];
+    if (!Array.isArray(arr) || arr.length !== 3) return null;
+    const picks = arr.map((v: unknown) => String(v).trim());
+    const seen = new Set<string>();
+    for (const p of picks) {
+      if (!p || !group.contestants.includes(p) || seen.has(p)) {
+        return null;
+      }
+      seen.add(p);
+    }
+    result[group.key] = [picks[0], picks[1], picks[2]];
+  }
+  return result;
+}
+
+export interface YearEndCupGroupEvalResult {
+  won: boolean;
+  amount: number;
+  betLabel: string;
+}
+
+/**
+ * 評估單一組別是否中獎及應領金額
+ */
+export function evaluateYearEndCupGroupPayout(
+  groupKey: YearEndCupGroupKey,
+  pred: YearEndCupGroupPrediction | undefined,
+  actualTop3: readonly [string, string, string] | undefined
+): YearEndCupGroupEvalResult {
+  if (!pred || !actualTop3) {
+    return { won: false, amount: 0, betLabel: '' };
+  }
+  const bet = getYearEndCupBetTypeConfig(pred.betType);
+  if (!bet) {
+    return { won: false, amount: 0, betLabel: '' };
+  }
+  const validated = validateYearEndCupGroupPrediction(groupKey, pred.betType, pred.picks);
+  if (!validated.valid) {
+    return { won: false, amount: 0, betLabel: bet.label };
+  }
+
+  const [w0, w1, w2] = actualTop3;
+  const top2Set = new Set([w0, w1]);
+  const top3Set = new Set([w0, w1, w2]);
+  const picks = validated.prediction.picks;
+
+  let won = false;
+  switch (pred.betType) {
+    case 'place':
+      won = top3Set.has(picks[0]);
+      break;
+    case 'win':
+      won = picks[0] === w0;
+      break;
+    case 'wide':
+      won = top3Set.has(picks[0]) && top3Set.has(picks[1]);
+      break;
+    case 'quinella':
+      won = top2Set.has(picks[0]) && top2Set.has(picks[1]);
+      break;
+    case 'exacta':
+      won = picks[0] === w0 && picks[1] === w1;
+      break;
+    case 'trio':
+      won = top3Set.has(picks[0]) && top3Set.has(picks[1]) && top3Set.has(picks[2]);
+      break;
+    case 'trifecta':
+      won = picks[0] === w0 && picks[1] === w1 && picks[2] === w2;
+      break;
+  }
+
+  return {
+    won,
+    amount: won ? getYearEndCupPrize(groupKey, pred.betType) : 0,
+    betLabel: bet.label,
+  };
+}
+
+export interface YearEndCupTotalEvalResult {
+  totalAmount: number;
+  wonGroupCount: number;
+  groups: Record<YearEndCupGroupKey, YearEndCupGroupEvalResult>;
+}
+
+/**
+ * 評估玩家四組獨立對獎與累計總獎金
+ */
+export function evaluateYearEndCupTotalPayout(
+  predictionRaw: string | null | undefined,
+  winningRaw: string | null | undefined
+): YearEndCupTotalEvalResult {
+  const preds = parseYearEndCupUserPredictions(predictionRaw);
+  const wins = parseYearEndCupWinningResult(winningRaw);
+
+  const groups = {} as Record<YearEndCupGroupKey, YearEndCupGroupEvalResult>;
+  let totalAmount = 0;
+  let wonGroupCount = 0;
+
+  for (const group of YEAR_END_CUP_GROUPS) {
+    const evalRes = evaluateYearEndCupGroupPayout(
+      group.key,
+      preds[group.key],
+      wins ? wins[group.key] : undefined
+    );
+    groups[group.key] = evalRes;
+    if (evalRes.won) {
+      wonGroupCount += 1;
+      totalAmount += evalRes.amount;
+    }
+  }
+
+  return { totalAmount, wonGroupCount, groups };
+}
+
+/**
+ * 格式化玩家各組預測為精簡可讀字串（供後台明細與獎勵紀錄使用）
+ */
+export function formatYearEndCupChoiceSummary(predictionRaw: string | null | undefined): string {
+  const preds = parseYearEndCupUserPredictions(predictionRaw);
+  const parts: string[] = [];
+  for (const group of YEAR_END_CUP_GROUPS) {
+    const p = preds[group.key];
+    if (!p) continue;
+    const bet = getYearEndCupBetTypeConfig(p.betType);
+    const shortLabel = bet ? bet.label.split('（')[0] : p.betType;
+    parts.push(`${group.label}[${shortLabel}: ${p.picks.join(' / ')}]`);
+  }
+  return parts.length > 0 ? parts.join(' | ') : '尚未鎖定有效預測';
+}
+
+/**
+ * 格式化四組最終結果為精簡可讀字串
+ */
+export function formatYearEndCupWinningSummary(winningRaw: string | null | undefined): string {
+  const wins = parseYearEndCupWinningResult(winningRaw);
+  if (!wins) return '';
+  return YEAR_END_CUP_GROUPS.map((g) => `${g.label}: ${wins[g.key].join(' / ')}`).join(' | ');
+}
+
 /**
  * 取得指定特別企劃的合法選項清單
  */
-export function getValidChoicesForEvent(eventId: string = HOLO_TRIATHLON_EVENT_ID): readonly string[] {
+export function getValidChoicesForEvent(eventId: string = HOLO_YEAR_END_CUP_EVENT_ID): readonly string[] {
+  if (eventId === HOLO_YEAR_END_CUP_EVENT_ID) {
+    return YEAR_END_CUP_GROUPS.map((g) => g.label);
+  }
   if (eventId === HOLO_TRIATHLON_EVENT_ID) {
     return TRIATHLON_CONTESTANT_NAMES;
   }

@@ -8,7 +8,9 @@ import {
   JUMP_KING_EVENT_ID,
   YUBI_SUMO_EVENT_ID,
   HOLO_TRIATHLON_EVENT_ID,
+  HOLO_YEAR_END_CUP_EVENT_ID,
   HOLO_TRIATHLON_TITLE,
+  HOLO_YEAR_END_CUP_TITLE,
   getValidChoicesForEvent,
   calculateDynamicEventPool,
   calculatePrizePerWinner,
@@ -16,11 +18,15 @@ import {
   parseTriathlonTrifecta,
   formatTriathlonTrifecta,
   evaluateTriathlonPayout,
+  parseYearEndCupWinningResult,
+  evaluateYearEndCupTotalPayout,
+  formatYearEndCupChoiceSummary,
 } from '@/utils/eventDeadline';
 import { revalidatePath } from 'next/cache';
 import { patchSpecialEventSchemaIfNeeded } from '@/lib/specialEvent';
 
 function getDefaultEventTitle(eventId: string): string {
+  if (eventId === HOLO_YEAR_END_CUP_EVENT_ID) return HOLO_YEAR_END_CUP_TITLE;
   if (eventId === HOLO_TRIATHLON_EVENT_ID) return HOLO_TRIATHLON_TITLE;
   if (eventId === YUBI_SUMO_EVENT_ID) return 'ゆび相撲大会 預測';
   if (eventId === JUMP_KING_EVENT_ID) return 'JUMP KING HOLORACE 優勝者到達地點預測';
@@ -30,7 +36,7 @@ function getDefaultEventTitle(eventId: string): string {
 /**
  * 管理員確認結果並發放獎金
  */
-export async function settleChampionAction(eventId: string = HOLO_TRIATHLON_EVENT_ID, champion: string) {
+export async function settleChampionAction(eventId: string = HOLO_YEAR_END_CUP_EVENT_ID, champion: string) {
   // 1. 驗證管理員身份
   const cookieStore = await cookies();
   const sessionToken = cookieStore.get(AUTH_COOKIE_NAME)?.value;
@@ -38,11 +44,18 @@ export async function settleChampionAction(eventId: string = HOLO_TRIATHLON_EVEN
     return { success: false, error: '未授權的管理員操作。' };
   }
 
+  const isYearEndCup = eventId === HOLO_YEAR_END_CUP_EVENT_ID;
   const isTriathlon = eventId === HOLO_TRIATHLON_EVENT_ID;
 
-  // 2. 驗證選項（三連單或一般單選）
+  // 2. 驗證選項（年末盃四組 / 三連單 / 一般單選）
   let normalizedChampion = '';
-  if (isTriathlon) {
+  if (isYearEndCup) {
+    const parsedWinning = parseYearEndCupWinningResult(champion);
+    if (!parsedWinning) {
+      return { success: false, error: '請為 A組、B組、C組、總冠軍 各選出 3 位不重複的最終前三名。' };
+    }
+    normalizedChampion = JSON.stringify(parsedWinning);
+  } else if (isTriathlon) {
     const parsed = parseTriathlonTrifecta(champion);
     if (!parsed) {
       return { success: false, error: '請選擇 3 位不同的參賽者作為 1st、2nd、3rd 最終結果。' };
@@ -69,6 +82,84 @@ export async function settleChampionAction(eventId: string = HOLO_TRIATHLON_EVEN
       }
 
       const defaultTitle = getDefaultEventTitle(eventId);
+
+      if (isYearEndCup) {
+        const allPredictions = await tx.eventPrediction.findMany({
+          where: { eventId },
+        });
+
+        let winnerCount = 0;
+        let totalPayout = 0;
+
+        for (const pred of allPredictions) {
+          const evalRes = evaluateYearEndCupTotalPayout(pred.choice, normalizedChampion);
+          if (evalRes.totalAmount <= 0) continue;
+
+          winnerCount += 1;
+          totalPayout += evalRes.totalAmount;
+
+          await tx.userAccount.upsert({
+            where: { userId: pred.userId },
+            create: {
+              userId: pred.userId,
+              balance: 10000.0 + evalRes.totalAmount,
+            },
+            update: {
+              balance: { increment: evalRes.totalAmount },
+            },
+          });
+
+          await tx.eventRewardLog.upsert({
+            where: {
+              eventId_userId: {
+                eventId,
+                userId: pred.userId,
+              },
+            },
+            create: {
+              eventId,
+              userId: pred.userId,
+              amount: evalRes.totalAmount,
+              choice: formatYearEndCupChoiceSummary(pred.choice),
+            },
+            update: {
+              amount: evalRes.totalAmount,
+              choice: formatYearEndCupChoiceSummary(pred.choice),
+            },
+          });
+        }
+
+        const settledEvent = await tx.specialEvent.upsert({
+          where: { id: eventId },
+          create: {
+            id: eventId,
+            title: existing?.title || defaultTitle,
+            prize: 5220000.0,
+            winningChoice: normalizedChampion,
+            isLocked: true,
+            isSettled: true,
+            settledAt: new Date(),
+            winnerCount,
+            totalPayout,
+          },
+          update: {
+            winningChoice: normalizedChampion,
+            prize: 5220000.0,
+            isLocked: true,
+            isSettled: true,
+            settledAt: new Date(),
+            winnerCount,
+            totalPayout,
+          },
+        });
+
+        return {
+          winnerCount,
+          totalPayout,
+          winningChoice: normalizedChampion,
+          settledAt: settledEvent.settledAt,
+        };
+      }
 
       if (isTriathlon) {
         const allPredictions = await tx.eventPrediction.findMany({
@@ -274,7 +365,7 @@ export async function settleChampionAction(eventId: string = HOLO_TRIATHLON_EVEN
 /**
  * 管理員手動開關企劃截止鎖定
  */
-export async function toggleEventLockAction(eventId: string = HOLO_TRIATHLON_EVENT_ID, lock: boolean) {
+export async function toggleEventLockAction(eventId: string = HOLO_YEAR_END_CUP_EVENT_ID, lock: boolean) {
   // 1. 驗證管理員身份
   const cookieStore = await cookies();
   const sessionToken = cookieStore.get(AUTH_COOKIE_NAME)?.value;
@@ -328,7 +419,7 @@ export async function toggleEventLockAction(eventId: string = HOLO_TRIATHLON_EVE
 /**
  * 管理員切換特別企劃歸檔狀態
  */
-export async function toggleEventArchiveAction(eventId: string = HOLO_TRIATHLON_EVENT_ID, archive: boolean) {
+export async function toggleEventArchiveAction(eventId: string = HOLO_YEAR_END_CUP_EVENT_ID, archive: boolean) {
   const cookieStore = await cookies();
   const sessionToken = cookieStore.get(AUTH_COOKIE_NAME)?.value;
   if (sessionToken !== getExpectedAuthToken()) {

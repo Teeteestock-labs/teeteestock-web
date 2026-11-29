@@ -6,9 +6,11 @@ import {
   JUMP_KING_EVENT_ID,
   YUBI_SUMO_EVENT_ID,
   HOLO_TRIATHLON_EVENT_ID,
+  HOLO_YEAR_END_CUP_EVENT_ID,
   JUMP_KING_LIVE_URL,
   YUBI_SUMO_LIVE_URL,
   HOLO_TRIATHLON_LIVE_URL,
+  HOLO_YEAR_END_CUP_LIVE_URL,
   TRIATHLON_CONTESTANTS,
   getValidChoicesForEvent,
   calculateDynamicEventPool,
@@ -17,6 +19,11 @@ import {
   parseTriathlonTrifecta,
   formatTriathlonTrifecta,
   evaluateTriathlonPayout,
+  validateYearEndCupGroupPrediction,
+  parseYearEndCupUserPredictions,
+  parseYearEndCupWinningResult,
+  evaluateYearEndCupTotalPayout,
+  formatYearEndCupWinningSummary,
 } from '@/utils/eventDeadline';
 import { getOrSyncSpecialEvent } from '@/lib/specialEvent';
 
@@ -26,7 +33,7 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const allowTestUnlock = searchParams.get('test_unlock') === 'true';
-    const targetEventId = searchParams.get('eventId') || HOLO_TRIATHLON_EVENT_ID;
+    const targetEventId = searchParams.get('eventId') || HOLO_YEAR_END_CUP_EVENT_ID;
 
     // 取得使用者身分 (未登入者為 null，避免回傳 default_player 資料)
     const authUser = await getAuthenticatedUser(request);
@@ -52,7 +59,18 @@ export async function GET(request: Request) {
     const lockStatus = isEventPredictionLocked(isManualLocked, allowTestUnlock);
     const isSettled = specialEvent?.isSettled || false;
     const winningChoice = specialEvent?.winningChoice || null;
+    const isYearEndCup = targetEventId === HOLO_YEAR_END_CUP_EVENT_ID;
     const isTriathlon = targetEventId === HOLO_TRIATHLON_EVENT_ID;
+
+    const groupPredictions = isYearEndCup
+      ? parseYearEndCupUserPredictions(prediction?.choice)
+      : null;
+    const winningGroups = isYearEndCup ? parseYearEndCupWinningResult(winningChoice) : null;
+    const yearEndCupEval =
+      isYearEndCup && isSettled && prediction && winningGroups
+        ? evaluateYearEndCupTotalPayout(prediction.choice, winningChoice)
+        : null;
+
     const triathlonPayout =
       isTriathlon && isSettled && prediction && winningChoice
         ? evaluateTriathlonPayout(prediction.choice, winningChoice)
@@ -64,7 +82,9 @@ export async function GET(request: Request) {
       Boolean(prediction);
     const hasWon =
       isSettled && prediction
-        ? isTriathlon
+        ? isYearEndCup
+          ? Boolean(yearEndCupEval && yearEndCupEval.totalAmount > 0)
+          : isTriathlon
           ? Boolean(triathlonPayout && triathlonPayout.amount > 0)
           : isSpecialPriorityWinner || prediction.choice === winningChoice
         : null;
@@ -76,7 +96,9 @@ export async function GET(request: Request) {
     });
 
     const isDynamicPool = targetEventId === YUBI_SUMO_EVENT_ID || targetEventId === JUMP_KING_EVENT_ID;
-    const totalPool = isTriathlon
+    const totalPool = isYearEndCup
+      ? 5220000
+      : isTriathlon
       ? 15000
       : isDynamicPool
       ? calculateDynamicEventPool(totalPredictions)
@@ -88,16 +110,25 @@ export async function GET(request: Request) {
       choice: prediction?.choice || null,
       isLocked: isSettled ? true : lockStatus.isLocked,
       message: isSettled
-        ? `🏆 本企劃已結算，最終結果為【${winningChoice}】`
+        ? `🏆 本企劃已結算，最終結果為【${
+            isYearEndCup ? formatYearEndCupWinningSummary(winningChoice) : winningChoice
+          }】`
         : lockStatus.message,
       isSettled,
       isArchived,
       winningChoice,
       hasWon,
       payoutTier: triathlonPayout?.tier || null,
-      payoutAmount: triathlonPayout?.amount ?? null,
+      payoutAmount: isYearEndCup ? (yearEndCupEval?.totalAmount ?? null) : (triathlonPayout?.amount ?? null),
       payoutLabel: triathlonPayout?.label || null,
-      prize: specialEvent?.prize || (isTriathlon ? 15000.0 : 5000.0),
+      ...(isYearEndCup
+        ? {
+            groupPredictions,
+            winningGroups,
+            yearEndCupEval,
+          }
+        : {}),
+      prize: specialEvent?.prize || (isYearEndCup ? 5220000.0 : isTriathlon ? 15000.0 : 5000.0),
       totalPool,
       totalPredictions,
       choices: getValidChoicesForEvent(targetEventId),
@@ -108,6 +139,8 @@ export async function GET(request: Request) {
         ? YUBI_SUMO_LIVE_URL
         : targetEventId === HOLO_TRIATHLON_EVENT_ID
         ? HOLO_TRIATHLON_LIVE_URL
+        : targetEventId === HOLO_YEAR_END_CUP_EVENT_ID
+        ? HOLO_YEAR_END_CUP_LIVE_URL
         : null,
       settledAt: specialEvent?.settledAt || null,
       userId: targetUserId,
@@ -128,10 +161,28 @@ export async function POST(request: Request) {
     const allowTestUnlock = searchParams.get('test_unlock') === 'true';
 
     const body = await request.json().catch(() => ({}));
-    const { choice, choices: bodyChoices, eventId } = body;
-    const targetEventId = eventId || HOLO_TRIATHLON_EVENT_ID;
+    const { choice, choices: bodyChoices, groupKey, betType, picks, eventId } = body;
+    const targetEventId = eventId || HOLO_YEAR_END_CUP_EVENT_ID;
 
-    // ── 後端安全防禦：先檢查是否已結算或後台手動截止 ──
+    // 取得使用者身分：未登入者禁止提交預測，避免覆蓋 default_player
+    const authUser = await getAuthenticatedUser(request);
+    if (!authUser) {
+      return NextResponse.json(
+        { error: '請先登入後再進行預測，以確保獎金能發放至您的帳戶' },
+        { status: 401 }
+      );
+    }
+    const targetUserId = authUser.id;
+
+    // 阻擋系統保留帳號
+    if (RESERVED_USER_IDS.includes(targetUserId) || targetUserId.startsWith('TEST_BOT_')) {
+      return NextResponse.json(
+        { error: '系統保留帳號無法參與預測活動。' },
+        { status: 403 }
+      );
+    }
+
+    // ── 後端安全防禦：檢查是否已結算或後台手動截止 ──
     const specialEvent = await getOrSyncSpecialEvent(targetEventId);
 
     if (specialEvent && (specialEvent.isSettled || specialEvent.isArchived)) {
@@ -148,6 +199,59 @@ export async function POST(request: Request) {
         { error: '本企劃預測已截止，無法修改選擇。' },
         { status: 403 }
       );
+    }
+
+    // ── [ホロ年末CUP2026] 預測：各組別獨立驗證並合併儲存 ──
+    if (targetEventId === HOLO_YEAR_END_CUP_EVENT_ID) {
+      const validation = validateYearEndCupGroupPrediction(
+        String(groupKey || ''),
+        String(betType || ''),
+        picks
+      );
+      if (!validation.valid) {
+        return NextResponse.json({ error: validation.error }, { status: 400 });
+      }
+
+      const existingPred = await prisma.eventPrediction.findUnique({
+        where: {
+          userId_eventId: {
+            userId: targetUserId,
+            eventId: targetEventId,
+          },
+        },
+      });
+      const existingGroups = parseYearEndCupUserPredictions(existingPred?.choice);
+      const mergedGroups = {
+        ...existingGroups,
+        [validation.groupKey]: validation.prediction,
+      };
+      const normalizedChoice = JSON.stringify(mergedGroups);
+
+      const prediction = await prisma.eventPrediction.upsert({
+        where: {
+          userId_eventId: {
+            userId: targetUserId,
+            eventId: targetEventId,
+          },
+        },
+        create: {
+          userId: targetUserId,
+          eventId: targetEventId,
+          choice: normalizedChoice,
+        },
+        update: {
+          choice: normalizedChoice,
+        },
+      });
+
+      return NextResponse.json({
+        success: true,
+        eventId: targetEventId,
+        groupKey: validation.groupKey,
+        groupPredictions: mergedGroups,
+        choice: prediction.choice,
+        updatedAt: prediction.updatedAt,
+      });
     }
 
     // 檢查選項合法性（支援三連單與一般單選企劃）
@@ -182,24 +286,6 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
-    }
-
-    // 取得使用者身分：未登入者禁止提交預測，避免覆蓋 default_player
-    const authUser = await getAuthenticatedUser(request);
-    if (!authUser) {
-      return NextResponse.json(
-        { error: '請先登入後再進行預測，以確保獎金能發放至您的帳戶' },
-        { status: 401 }
-      );
-    }
-    const targetUserId = authUser.id;
-
-    // 阻擋系統保留帳號
-    if (RESERVED_USER_IDS.includes(targetUserId) || targetUserId.startsWith('TEST_BOT_')) {
-      return NextResponse.json(
-        { error: '系統保留帳號無法參與預測活動。' },
-        { status: 403 }
-      );
     }
 
     // 將預測選擇持久化存入資料庫

@@ -5,6 +5,8 @@ import {
   YUBI_SUMO_EVENT_ID,
   HOLO_TRIATHLON_EVENT_ID,
   HOLO_TRIATHLON_TITLE,
+  HOLO_YEAR_END_CUP_EVENT_ID,
+  HOLO_YEAR_END_CUP_TITLE,
 } from '@/utils/eventDeadline';
 
 let isSchemaPatched = false;
@@ -26,9 +28,9 @@ export async function patchSpecialEventSchemaIfNeeded() {
 }
 
 /**
- * 取得特別企劃資料，並針對 ホロドリトライアスロン 三連單 與歷屆企劃自動同步結束折疊與鎖定
+ * 取得特別企劃資料，並針對歷屆企劃自動同步結束折疊與鎖定，針對 [ホロ年末CUP2026] 預測 初始化開放中狀態
  */
-export async function getOrSyncSpecialEvent(eventId: string = HOLO_TRIATHLON_EVENT_ID) {
+export async function getOrSyncSpecialEvent(eventId: string = HOLO_YEAR_END_CUP_EVENT_ID) {
   await patchSpecialEventSchemaIfNeeded();
 
   let specialEvent: any = null;
@@ -40,12 +42,15 @@ export async function getOrSyncSpecialEvent(eventId: string = HOLO_TRIATHLON_EVE
     console.warn('[SpecialEvent] findUnique failed:', err);
   }
 
+  const isYearEndCup = eventId === HOLO_YEAR_END_CUP_EVENT_ID;
   const isTriathlon = eventId === HOLO_TRIATHLON_EVENT_ID;
   const isYubiSumo = eventId === YUBI_SUMO_EVENT_ID;
   const isJumpKing = eventId === JUMP_KING_EVENT_ID;
 
   let defaultTitle = '特別企劃';
-  if (isTriathlon) {
+  if (isYearEndCup) {
+    defaultTitle = HOLO_YEAR_END_CUP_TITLE;
+  } else if (isTriathlon) {
     defaultTitle = HOLO_TRIATHLON_TITLE;
   } else if (isYubiSumo) {
     defaultTitle = 'ゆび相撲大会 預測';
@@ -55,10 +60,16 @@ export async function getOrSyncSpecialEvent(eventId: string = HOLO_TRIATHLON_EVE
     defaultTitle = 'ホロライブ甲子園2026 冠軍預測';
   }
 
-  const defaultPrize = isTriathlon ? 15000.0 : (isYubiSumo || isJumpKing) ? 5000.0 : 500.0;
-  // ホロドリトライアスロン 三連單與歷屆企劃皆已結束歸檔並鎖定
-  const defaultLocked = true;
-  const defaultArchived = true;
+  const defaultPrize = isYearEndCup
+    ? 5220000.0
+    : isTriathlon
+    ? 15000.0
+    : isYubiSumo || isJumpKing
+    ? 5000.0
+    : 500.0;
+  // [ホロ年末CUP2026] 預測為進行中企劃（開放預測），歷屆企劃皆已結束歸檔並鎖定
+  const defaultLocked = isYearEndCup ? false : true;
+  const defaultArchived = isYearEndCup ? false : true;
 
   // 1. 若資料庫尚無此企劃紀錄，自動初始化
   if (!specialEvent) {

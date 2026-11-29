@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import TickerTape from "@/components/TickerTape";
 import BottomNav from "@/components/BottomNav";
 import {
@@ -11,9 +12,24 @@ import {
   Bookmark,
   ChevronDown,
   ExternalLink,
+  Timer,
+  CheckCircle2,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import {
+  HOLO_YEAR_END_CUP_EVENT_ID,
+  HOLO_YEAR_END_CUP_TITLE,
+  HOLO_YEAR_END_CUP_LIVE_URL,
+  HOLO_YEAR_END_CUP_DEADLINE_TEXT,
+  YEAR_END_CUP_GROUPS,
+  YEAR_END_CUP_BET_TYPES,
+  getYearEndCupBetTypeConfig,
+  parseYearEndCupUserPredictions,
+  type YearEndCupGroupKey,
+  type YearEndCupBetType,
+  type YearEndCupUserPredictions,
+  type YearEndCupWinningResult,
+  type YearEndCupTotalEvalResult,
   HOLO_TRIATHLON_EVENT_ID,
   HOLO_TRIATHLON_TITLE,
   HOLO_TRIATHLON_LIVE_URL,
@@ -29,6 +45,38 @@ import {
   JUMP_KING_LIVE_URL,
   HOLO_KOUSHIEN_EVENT_ID,
 } from "@/utils/eventDeadline";
+
+interface BannerNotification {
+  id: string;
+  type: "success" | "failed";
+  message: string;
+  isFading: boolean;
+}
+
+type GroupDraftMap = Record<YearEndCupGroupKey, { betType: YearEndCupBetType | ""; picks: string[] }>;
+
+function createEmptyDrafts(): GroupDraftMap {
+  return {
+    A: { betType: "", picks: [] },
+    B: { betType: "", picks: [] },
+    C: { betType: "", picks: [] },
+    overall: { betType: "", picks: [] },
+  };
+}
+
+function buildDraftsFromConfirmed(confirmed: YearEndCupUserPredictions): GroupDraftMap {
+  const drafts = createEmptyDrafts();
+  for (const group of YEAR_END_CUP_GROUPS) {
+    const saved = confirmed[group.key];
+    if (saved) {
+      drafts[group.key] = {
+        betType: saved.betType,
+        picks: [...saved.picks],
+      };
+    }
+  }
+  return drafts;
+}
 
 const PODIUM_SLOTS = [
   {
@@ -98,7 +146,21 @@ const PAST_SCHOOLS_RIGHT: PastSchoolItem[] = [
 ];
 
 export default function EventsPage() {
+  const router = useRouter();
   const { user } = useAuth();
+
+  // ── 當前進行中企劃：[ホロ年末CUP2026] 預測 ──
+  const [yearEndCupDrafts, setYearEndCupDrafts] = useState<GroupDraftMap>(createEmptyDrafts);
+  const [yearEndCupConfirmed, setYearEndCupConfirmed] = useState<YearEndCupUserPredictions>({});
+  const [yearEndCupIsLocked, setYearEndCupIsLocked] = useState<boolean>(false);
+  const [yearEndCupIsSettled, setYearEndCupIsSettled] = useState<boolean>(false);
+  const [yearEndCupWinningGroups, setYearEndCupWinningGroups] =
+    useState<YearEndCupWinningResult | null>(null);
+  const [yearEndCupEval, setYearEndCupEval] = useState<YearEndCupTotalEvalResult | null>(null);
+  const [yearEndCupLiveStreamUrl, setYearEndCupLiveStreamUrl] = useState<string | null>(
+    HOLO_YEAR_END_CUP_LIVE_URL
+  );
+  const [submittingGroup, setSubmittingGroup] = useState<YearEndCupGroupKey | null>(null);
 
   // ── 歷屆企劃 1：ホロドリトライアスロン 三連單 ──
   const [isTriathlonBookmarkExpanded, setIsTriathlonBookmarkExpanded] = useState<boolean>(false);
@@ -135,6 +197,9 @@ export default function EventsPage() {
   const [koushienConfirmedChoice, setKoushienConfirmedChoice] = useState<string | null>(null);
   const [koushienIsSettled, setKoushienIsSettled] = useState<boolean>(false);
   const [koushienWinningChoice, setKoushienWinningChoice] = useState<string | null>(null);
+
+  // ── 提示通知 ──
+  const [notifications, setNotifications] = useState<BannerNotification[]>([]);
 
   // 讀取書籤展開偏好
   useEffect(() => {
@@ -191,9 +256,81 @@ export default function EventsPage() {
     });
   };
 
-  // 載入歷屆企劃預測紀錄與結果
+  const addNotification = (type: "success" | "failed", message: string) => {
+    const notifId = Math.random().toString(36).substring(2, 9);
+    const newNotif: BannerNotification = {
+      id: notifId,
+      type,
+      message,
+      isFading: false,
+    };
+    setNotifications((prev) => [...prev, newNotif]);
+
+    setTimeout(() => {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === notifId ? { ...n, isFading: true } : n))
+      );
+    }, 4500);
+
+    setTimeout(() => {
+      setNotifications((prev) => prev.filter((n) => n.id !== notifId));
+    }, 5000);
+  };
+
+  const removeNotification = (id: string) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+  };
+
+  // 載入進行中企劃與歷屆企劃預測紀錄與結果
   useEffect(() => {
     let isMounted = true;
+    const searchParams = new URLSearchParams(window.location.search);
+    const testUnlock = searchParams.get("test_unlock");
+
+    // 0. 載入當前進行中企劃：[ホロ年末CUP2026] 預測
+    const yearEndCupUrl = testUnlock
+      ? `/api/events/prediction?eventId=${HOLO_YEAR_END_CUP_EVENT_ID}&test_unlock=${testUnlock}`
+      : `/api/events/prediction?eventId=${HOLO_YEAR_END_CUP_EVENT_ID}`;
+
+    fetch(yearEndCupUrl)
+      .then((res) => res.json())
+      .then((data) => {
+        if (!isMounted) return;
+        if (data.isLocked !== undefined) setYearEndCupIsLocked(Boolean(data.isLocked));
+        if (data.isSettled !== undefined) setYearEndCupIsSettled(Boolean(data.isSettled));
+        if (data.winningGroups !== undefined) setYearEndCupWinningGroups(data.winningGroups);
+        if (data.yearEndCupEval !== undefined) setYearEndCupEval(data.yearEndCupEval);
+        if (data.liveStreamUrl !== undefined) setYearEndCupLiveStreamUrl(data.liveStreamUrl);
+
+        const confirmedMap: YearEndCupUserPredictions =
+          data.groupPredictions && typeof data.groupPredictions === "object"
+            ? data.groupPredictions
+            : parseYearEndCupUserPredictions(data.choice);
+        setYearEndCupConfirmed(confirmedMap);
+
+        const nextDrafts = buildDraftsFromConfirmed(confirmedMap);
+        const pendingRaw = localStorage.getItem("holo_year_end_cup_pending");
+        if (pendingRaw) {
+          try {
+            const pending = JSON.parse(pendingRaw) as {
+              groupKey?: YearEndCupGroupKey;
+              betType?: YearEndCupBetType | "";
+              picks?: string[];
+            };
+            if (pending.groupKey && pending.betType && Array.isArray(pending.picks)) {
+              nextDrafts[pending.groupKey] = {
+                betType: pending.betType,
+                picks: pending.picks,
+              };
+            }
+          } catch {
+            // ignore invalid pending cache
+          }
+          localStorage.removeItem("holo_year_end_cup_pending");
+        }
+        setYearEndCupDrafts(nextDrafts);
+      })
+      .catch((err) => console.error("Failed to load year end cup prediction:", err));
 
     // 1. 載入歷屆企劃：ホロドリトライアスロン 三連單
     fetch(`/api/events/prediction?eventId=${HOLO_TRIATHLON_EVENT_ID}`)
@@ -264,6 +401,122 @@ export default function EventsPage() {
     };
   }, [user?.id]);
 
+  // ── [ホロ年末CUP2026] 預測表單與各組獨立鎖定 ──
+  const isYearEndCupDisabled = yearEndCupIsLocked || yearEndCupIsSettled;
+
+  const handleGroupBetTypeChange = (groupKey: YearEndCupGroupKey, betTypeStr: string) => {
+    if (isYearEndCupDisabled) return;
+    if (!betTypeStr) {
+      setYearEndCupDrafts((prev) => ({
+        ...prev,
+        [groupKey]: { betType: "", picks: [] },
+      }));
+      return;
+    }
+    const betConfig = getYearEndCupBetTypeConfig(betTypeStr);
+    if (!betConfig) return;
+    setYearEndCupDrafts((prev) => ({
+      ...prev,
+      [groupKey]: {
+        betType: betConfig.id,
+        picks: Array(betConfig.pickLabels.length).fill(""),
+      },
+    }));
+  };
+
+  const handleGroupPickChange = (groupKey: YearEndCupGroupKey, pickIdx: number, value: string) => {
+    if (isYearEndCupDisabled) return;
+    setYearEndCupDrafts((prev) => {
+      const current = prev[groupKey];
+      const nextPicks = [...current.picks];
+      nextPicks[pickIdx] = value;
+      return {
+        ...prev,
+        [groupKey]: {
+          ...current,
+          picks: nextPicks,
+        },
+      };
+    });
+  };
+
+  const handleLockGroup = async (groupKey: YearEndCupGroupKey) => {
+    const groupConfig = YEAR_END_CUP_GROUPS.find((g) => g.key === groupKey);
+    const draft = yearEndCupDrafts[groupKey];
+    const betConfig = draft.betType ? getYearEndCupBetTypeConfig(draft.betType) : undefined;
+
+    if (!groupConfig || !betConfig || draft.picks.length !== betConfig.pickLabels.length || draft.picks.some((p) => !p)) {
+      addNotification("failed", "請先選擇玩法並完成所有選手選擇。");
+      return;
+    }
+
+    if (!user) {
+      localStorage.setItem(
+        "holo_year_end_cup_pending",
+        JSON.stringify({ groupKey, betType: draft.betType, picks: draft.picks })
+      );
+      router.push("/login?redirect=/events");
+      return;
+    }
+
+    if (yearEndCupIsSettled) {
+      addNotification("failed", "本企劃已圓滿結算，無法修改選擇。");
+      return;
+    }
+
+    if (yearEndCupIsLocked) {
+      addNotification("failed", "本企劃預測已截止，無法修改選擇。");
+      return;
+    }
+
+    setSubmittingGroup(groupKey);
+    try {
+      const searchParams = new URLSearchParams(window.location.search);
+      const testUnlock = searchParams.get("test_unlock");
+      const url = testUnlock
+        ? `/api/events/prediction?eventId=${HOLO_YEAR_END_CUP_EVENT_ID}&test_unlock=${testUnlock}`
+        : `/api/events/prediction?eventId=${HOLO_YEAR_END_CUP_EVENT_ID}`;
+
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId: HOLO_YEAR_END_CUP_EVENT_ID,
+          groupKey,
+          betType: draft.betType,
+          picks: draft.picks,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        addNotification("failed", data.error || "操作失敗，無法鎖定預測");
+        if (res.status === 403) {
+          setYearEndCupIsLocked(true);
+        }
+        return;
+      }
+
+      if (data.groupPredictions && typeof data.groupPredictions === "object") {
+        setYearEndCupConfirmed(data.groupPredictions);
+      } else {
+        setYearEndCupConfirmed((prev) => ({
+          ...prev,
+          [groupKey]: { betType: betConfig.id, picks: [...draft.picks] },
+        }));
+      }
+      addNotification(
+        "success",
+        `已成功鎖定【${groupConfig.label}】${betConfig.label}：【${draft.picks.join(" / ")}】`
+      );
+    } catch (err) {
+      console.error("Failed to submit year end cup group:", err);
+      addNotification("failed", "網路錯誤，請稍後再試");
+    } finally {
+      setSubmittingGroup(null);
+    }
+  };
+
   const findContestant = (jpName: string | null) =>
     jpName ? TRIATHLON_CONTESTANTS.find((c) => c.jp === jpName) || null : null;
 
@@ -279,6 +532,26 @@ export default function EventsPage() {
   return (
     <main className="min-h-screen bg-slate-950 text-white flex flex-col pb-24 font-mono select-none">
       <TickerTape />
+
+      {/* 浮動通知橫幅 */}
+      <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[9999] flex flex-col gap-2 w-[90%] max-w-[450px] pointer-events-none">
+        {notifications.map((notif) => (
+          <div
+            key={notif.id}
+            onClick={() => removeNotification(notif.id)}
+            className={`pointer-events-auto cursor-pointer rounded-lg p-3.5 shadow-xl flex items-center justify-between gap-4 select-none transition-all duration-500 ${
+              notif.isFading ? "opacity-0 scale-95 -translate-y-2" : "opacity-100 scale-100"
+            } ${
+              notif.type === "success"
+                ? "bg-[#00FFA3]/15 border border-[#00FFA3]/50 text-[#00FFA3] backdrop-blur-md"
+                : "bg-red-500/15 border border-red-500/50 text-red-300 backdrop-blur-md"
+            }`}
+          >
+            <span className="text-xs font-bold">{notif.message}</span>
+            <span className="text-xs opacity-60 hover:opacity-100 transition-opacity">✕</span>
+          </div>
+        ))}
+      </div>
 
       <div className="flex-1 flex flex-col items-center justify-start px-4 py-8 max-w-2xl mx-auto w-full">
         {/* 企劃主標題區 */}
@@ -297,28 +570,287 @@ export default function EventsPage() {
           </p>
         </div>
 
-        {/* ── 當前狀態卡片：目前無進行中賽事 ── */}
-        <div className="w-full mb-8">
-          <div className="p-6 rounded-2xl bg-gradient-to-b from-[#141822] via-[#0f131a] to-[#0a0d12] border border-gray-800/90 shadow-xl backdrop-blur-md text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 mx-auto shadow-inner shadow-amber-950/40">
-              <Sparkles className="w-6 h-6 text-amber-300" />
+        {/* ═══════════════ 當前進行中企劃：[ホロ年末CUP2026] 預測 ═══════════════ */}
+        <div className="w-full flex flex-col items-center mb-10">
+          <div className="text-center mb-5 w-full">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-black mb-2">
+              <Timer className="w-3.5 h-3.5 text-amber-400" />
+              <span>特別企劃 · 預測時間至 {HOLO_YEAR_END_CUP_DEADLINE_TEXT} 截止</span>
             </div>
 
-            <div className="space-y-1">
-              <h2 className="text-base sm:text-lg font-black text-white">
-                目前尚無進行中的特別企劃
-              </h2>
-              <p className="text-xs text-gray-400 leading-relaxed max-w-md mx-auto">
-                近期賽事企劃已圓滿落幕，下方可查閱歷屆企劃預測紀錄與結果，敬請期待下一期精彩賽事企劃！
-              </p>
+            <h2 className="text-2xl sm:text-3xl font-black tracking-wide mb-4 bg-clip-text text-transparent bg-gradient-to-r from-amber-300 via-yellow-200 to-orange-300">
+              {HOLO_YEAR_END_CUP_TITLE}
+            </h2>
+
+            {yearEndCupLiveStreamUrl && (
+              <div className="mb-4">
+                <a
+                  href={yearEndCupLiveStreamUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-red-600/25 via-red-500/20 to-red-600/25 hover:from-red-600/40 hover:to-red-600/40 border border-red-500/50 text-red-200 hover:text-white text-xs sm:text-sm font-black transition-all shadow-lg shadow-red-950/30 active:scale-95 group select-none"
+                >
+                  <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.8)]" />
+                  <span>📺 前往 YouTube 現場直播觀看賽事 ↗</span>
+                  <ExternalLink className="w-3.5 h-3.5 text-red-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                </a>
+              </div>
+            )}
+
+            {/* 企劃說明卡片（不顯示參與人數） */}
+            <div className="w-full p-4 sm:p-5 rounded-2xl bg-gradient-to-b from-[#1c160c] via-[#141009] to-[#0a0805] border border-amber-500/50 shadow-xl shadow-amber-950/30 backdrop-blur-md mb-4 text-left space-y-2">
+              <div className="flex items-start gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0 mt-0.5">
+                  <Coins className="w-4 h-4" />
+                </div>
+                <div className="space-y-1">
+                  <span className="text-xs text-amber-200 font-bold block">
+                    預測時間至 {HOLO_YEAR_END_CUP_DEADLINE_TEXT} 截止
+                  </span>
+                  <span className="text-[11px] text-gray-300 font-mono block leading-relaxed">
+                    A組、B組、C組、總冠軍四組可各自選擇玩法並獨立鎖定，各組獨立對獎並累計全額發放對應 $TEE 獎金（無須均分）。
+                  </span>
+                </div>
+              </div>
             </div>
 
-            <div className="pt-2">
-              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gray-800/60 border border-gray-700/60 text-[11px] font-bold text-gray-400">
-                <span className="w-2 h-2 rounded-full bg-gray-500" />
-                賽事籌備中 · 敬請期待
-              </span>
-            </div>
+            {/* 已結算總獎勵橫幅 */}
+            {yearEndCupIsSettled && yearEndCupEval && (
+              yearEndCupEval.totalAmount > 0 ? (
+                <div className="w-full p-4 rounded-2xl bg-gradient-to-b from-[#142320] to-[#0d1715] border border-[#00FFA3]/70 text-center space-y-1 mb-4 shadow-xl">
+                  <div className="text-sm sm:text-base font-black text-[#00FFA3] flex items-center justify-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-amber-300" />
+                    <span>
+                      🎉 恭喜！本企劃共獲得 {yearEndCupEval.totalAmount.toLocaleString()} $TEE（猜中 {yearEndCupEval.wonGroupCount} 組）！
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="w-full p-3.5 rounded-2xl bg-gray-900/70 border border-gray-800 text-center mb-4">
+                  <span className="text-xs font-bold text-gray-300">
+                    本特別企劃已圓滿結算，各組最終結果與對獎詳情如以下各區所示！
+                  </span>
+                </div>
+              )
+            )}
+          </div>
+
+          {/* ── 四組獨立預測區塊（A組、B組、C組、總冠軍） ── */}
+          <div className="w-full space-y-4">
+            {YEAR_END_CUP_GROUPS.map((group) => {
+              const draft = yearEndCupDrafts[group.key];
+              const confirmed = yearEndCupConfirmed[group.key];
+              const betConfig = draft.betType ? getYearEndCupBetTypeConfig(draft.betType) : undefined;
+              const confirmedBetConfig = confirmed
+                ? getYearEndCupBetTypeConfig(confirmed.betType)
+                : undefined;
+              const isAllPicksChosen =
+                Boolean(betConfig) &&
+                draft.picks.length === betConfig!.pickLabels.length &&
+                draft.picks.every((p) => Boolean(p));
+              const isUnchanged =
+                Boolean(confirmed) &&
+                Boolean(betConfig) &&
+                confirmed!.betType === draft.betType &&
+                confirmed!.picks.length === draft.picks.length &&
+                confirmed!.picks.every((p, idx) => p === draft.picks[idx]);
+              const isSubmittingThis = submittingGroup === group.key;
+              const groupWinningTop3 = yearEndCupWinningGroups?.[group.key] || null;
+              const groupEval = yearEndCupEval?.groups?.[group.key] || null;
+
+              return (
+                <div
+                  key={group.key}
+                  className="w-full p-4 sm:p-5 rounded-2xl bg-gradient-to-b from-[#131823] via-[#0e121b] to-[#0a0d14] border border-gray-800/90 shadow-xl space-y-4 text-left"
+                >
+                  {/* 組別標題列 */}
+                  <div className="flex items-center justify-between gap-2 flex-wrap border-b border-gray-800/80 pb-3">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-base sm:text-lg font-black text-white">
+                        {group.label}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-800/90 text-gray-300 border border-gray-700/80">
+                        {group.count} 名選手
+                      </span>
+                    </div>
+
+                    {yearEndCupIsSettled && groupEval ? (
+                      groupEval.won ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black bg-[#00FFA3]/15 text-[#00FFA3] border border-[#00FFA3]/50">
+                          🎉 中獎 +{groupEval.amount.toLocaleString()} $TEE
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-gray-800/80 text-gray-400 border border-gray-700">
+                          未中獎
+                        </span>
+                      )
+                    ) : confirmed ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-500/15 text-[#00FFA3] border border-[#00FFA3]/40">
+                        <CheckCircle2 className="w-3 h-3" />
+                        已鎖定
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {/* 已結算該組前三名結果 */}
+                  {yearEndCupIsSettled && groupWinningTop3 && (
+                    <div className="w-full py-2.5 px-3.5 rounded-xl bg-gradient-to-r from-amber-500/15 via-yellow-500/15 to-amber-500/15 border border-amber-400/40 text-xs font-black text-amber-200 flex items-center justify-between gap-2 flex-wrap">
+                      <span>🏆 最終結果：</span>
+                      <span className="text-white">
+                        🥇 {groupWinningTop3[0]} / 🥈 {groupWinningTop3[1]} / 🥉 {groupWinningTop3[2]}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* 下拉選單 1：玩法 */}
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor={`bet-type-${group.key}`}
+                      className="text-xs font-bold text-gray-300 block"
+                    >
+                      玩法
+                    </label>
+                    <select
+                      id={`bet-type-${group.key}`}
+                      disabled={isYearEndCupDisabled || isSubmittingThis}
+                      value={draft.betType}
+                      onChange={(e) => handleGroupBetTypeChange(group.key, e.target.value)}
+                      className="w-full rounded-xl bg-[#0b0f17] border border-gray-700/80 px-3.5 py-2.5 text-xs sm:text-sm font-bold text-white focus:outline-none focus:border-amber-400 transition-colors disabled:opacity-60 cursor-pointer"
+                    >
+                      <option value="">請選擇玩法</option>
+                      {YEAR_END_CUP_BET_TYPES.map((bt) => (
+                        <option key={bt.id} value={bt.id}>
+                          {bt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* 選擇玩法後即時顯示玩法說明與對應獎金 */}
+                  {betConfig && (
+                    <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/35 space-y-1.5 animate-in fade-in duration-150">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-xs font-black text-amber-300">
+                          {betConfig.label}
+                        </span>
+                        <span className="text-xs sm:text-sm font-black text-[#FFD700]">
+                          可獲得獎金：{betConfig.calcPrize(group.count).toLocaleString()} $TEE
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-gray-300 leading-relaxed">
+                        {betConfig.description}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* 動態出現 1～3 個選手選單 */}
+                  {betConfig && (
+                    <div
+                      className={`grid grid-cols-1 gap-3 ${
+                        betConfig.pickLabels.length === 2
+                          ? "sm:grid-cols-2"
+                          : betConfig.pickLabels.length === 3
+                          ? "sm:grid-cols-3"
+                          : ""
+                      }`}
+                    >
+                      {betConfig.pickLabels.map((pickLabel, idx) => {
+                        const selectedVal = draft.picks[idx] || "";
+                        return (
+                          <div key={`${group.key}-${pickLabel}`} className="space-y-1.5">
+                            <label
+                              htmlFor={`pick-${group.key}-${idx}`}
+                              className="text-xs font-bold text-amber-200/90 block"
+                            >
+                              {pickLabel}
+                            </label>
+                            <select
+                              id={`pick-${group.key}-${idx}`}
+                              disabled={isYearEndCupDisabled || isSubmittingThis}
+                              value={selectedVal}
+                              onChange={(e) => handleGroupPickChange(group.key, idx, e.target.value)}
+                              className="w-full rounded-xl bg-[#0b0f17] border border-gray-700/80 px-3 py-2.5 text-xs font-bold text-white focus:outline-none focus:border-[#00FFA3] transition-colors disabled:opacity-60 cursor-pointer"
+                            >
+                              <option value="">請選擇選手</option>
+                              {group.contestants.map((name) => {
+                                const isPickedElsewhere = draft.picks.some(
+                                  (p, otherIdx) => otherIdx !== idx && p === name
+                                );
+                                return (
+                                  <option key={name} value={name} disabled={isPickedElsewhere}>
+                                    {name}
+                                    {isPickedElsewhere ? "（已於他欄選擇）" : ""}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* 各自獨立鎖定按鈕（不另外彈出確認視窗） */}
+                  {!yearEndCupIsSettled && (
+                    <div className="pt-1 space-y-2">
+                      {yearEndCupIsLocked ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="w-full py-3 px-4 rounded-xl font-black text-xs tracking-wide bg-[#161a22] border border-gray-700/60 text-gray-400 cursor-not-allowed select-none flex items-center justify-center gap-2"
+                        >
+                          <Lock className="w-3.5 h-3.5 text-gray-400" />
+                          <span>🔒 本企劃預測已截止（{HOLO_YEAR_END_CUP_DEADLINE_TEXT}）</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!isAllPicksChosen || isSubmittingThis}
+                          onClick={() => handleLockGroup(group.key)}
+                          className={`w-full py-3 px-4 rounded-xl font-black text-xs sm:text-sm tracking-wide transition-all duration-200 flex items-center justify-center gap-2 shadow-lg select-none ${
+                            isAllPicksChosen && !isSubmittingThis
+                              ? "bg-gradient-to-r from-[#00FFA3] to-[#00d688] text-slate-950 hover:brightness-110 shadow-[#00FFA3]/20 active:scale-[0.99] cursor-pointer"
+                              : "bg-gray-800 text-gray-500 cursor-not-allowed shadow-none"
+                          }`}
+                        >
+                          {isSubmittingThis ? (
+                            <span>鎖定中...</span>
+                          ) : !isAllPicksChosen ? (
+                            <span>請先選擇玩法與選手</span>
+                          ) : confirmed ? (
+                            isUnchanged ? (
+                              <span>{group.label} 已鎖定（可重新選擇更換）</span>
+                            ) : (
+                              <span>更新 {group.label} 鎖定選擇</span>
+                            )
+                          ) : (
+                            <span>確認鎖定 {group.label} 預測</span>
+                          )}
+                        </button>
+                      )}
+
+                      {confirmed && confirmedBetConfig && (
+                        <p className="text-[11px] text-gray-400 font-mono text-center">
+                          已鎖定：{confirmedBetConfig.label} ·{" "}
+                          <span className="text-[#00FFA3] font-bold">
+                            【{confirmed.picks.join(" / ")}】
+                          </span>
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {yearEndCupIsSettled && confirmed && confirmedBetConfig && (
+                    <p className="text-[11px] text-gray-400 font-mono text-center pt-1">
+                      你的預測：{confirmedBetConfig.label} ·{" "}
+                      <span className="text-[#00FFA3] font-bold">
+                        【{confirmed.picks.join(" / ")}】
+                      </span>
+                    </p>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
 
