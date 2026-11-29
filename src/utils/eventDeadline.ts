@@ -264,7 +264,7 @@ export const YEAR_END_CUP_BET_TYPES: readonly YearEndCupBetTypeConfig[] = [
     description: '選擇 1 位選手，只要進入該組前 3 名即中獎。',
     pickLabels: ['預測1'],
     groupPrize: 2000,
-    overallPrize: 2000,
+    overallPrize: 5000,
   },
   {
     id: 'win',
@@ -272,7 +272,7 @@ export const YEAR_END_CUP_BET_TYPES: readonly YearEndCupBetTypeConfig[] = [
     description: '選擇 1 位選手，該選手拿下該組第 1 名即中獎。',
     pickLabels: ['第一名'],
     groupPrize: 6000,
-    overallPrize: 6000,
+    overallPrize: 10000,
   },
   {
     id: 'wide',

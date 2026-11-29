@@ -609,7 +609,7 @@ export default function EventsPage() {
                     預測時間至 {HOLO_YEAR_END_CUP_DEADLINE_TEXT} 截止
                   </span>
                   <span className="text-[11px] text-gray-300 font-mono block leading-relaxed">
-                    A組、B組、C組、總預測四組可各自選擇玩法並獨立鎖定，各組獨立對獎並累計全額發放對應 $TEE 獎金（無須均分）。
+                    A組、B組、C組、總預測四組可各自選擇玩法並獨立鎖定，各組獨立對獎並累計全額發放對應 $TEE 獎金。
                   </span>
                 </div>
               </div>
