@@ -313,7 +313,7 @@ export const YEAR_END_CUP_BET_TYPES: readonly YearEndCupBetTypeConfig[] = [
   {
     id: 'place',
     label: '複勝（Place）',
-    description: '選擇 1 位選手，只要進入該組前 3 名即中獎。',
+    description: '選擇 1 位選手，只要進入該組前 3 名即是預測正確。',
     pickLabels: ['預測1'],
     groupPrize: 2000,
     overallPrize: 5000,
@@ -321,7 +321,7 @@ export const YEAR_END_CUP_BET_TYPES: readonly YearEndCupBetTypeConfig[] = [
   {
     id: 'win',
     label: '単勝（Win）',
-    description: '選擇 1 位選手，該選手拿下該組第 1 名即中獎。',
+    description: '選擇 1 位選手，該選手拿下該組第 1 名即是預測正確。',
     pickLabels: ['第一名'],
     groupPrize: 6000,
     overallPrize: 10000,
@@ -329,7 +329,7 @@ export const YEAR_END_CUP_BET_TYPES: readonly YearEndCupBetTypeConfig[] = [
   {
     id: 'wide',
     label: 'ワイド（Quinella Place）',
-    description: '選擇 2 位選手，兩人皆進入該組前 3 名即中獎（順序不拘）。',
+    description: '選擇 2 位選手，兩人皆進入該組前 3 名即是預測正確（順序不拘）。',
     pickLabels: ['預測1', '預測2'],
     groupPrize: 10000,
     overallPrize: 30000,
@@ -337,7 +337,7 @@ export const YEAR_END_CUP_BET_TYPES: readonly YearEndCupBetTypeConfig[] = [
   {
     id: 'quinella',
     label: '馬連（Quinella）',
-    description: '選擇 2 位選手，兩人包辦該組前 2 名即中獎（順序不拘）。',
+    description: '選擇 2 位選手，兩人包辦該組前 2 名即是預測正確（順序不拘）。',
     pickLabels: ['預測1', '預測2'],
     groupPrize: 30000,
     overallPrize: 90000,
@@ -345,7 +345,7 @@ export const YEAR_END_CUP_BET_TYPES: readonly YearEndCupBetTypeConfig[] = [
   {
     id: 'exacta',
     label: '馬単（Exacta）',
-    description: '選擇 2 位選手，依序命中該組第 1 名與第 2 名即中獎。',
+    description: '選擇 2 位選手，依序命中該組第 1 名與第 2 名即是預測正確。',
     pickLabels: ['第一名', '第二名'],
     groupPrize: 60000,
     overallPrize: 200000,
@@ -353,7 +353,7 @@ export const YEAR_END_CUP_BET_TYPES: readonly YearEndCupBetTypeConfig[] = [
   {
     id: 'trio',
     label: '三連複（Trio）',
-    description: '選擇 3 位選手，三人包辦該組前 3 名即中獎（順序不拘）。',
+    description: '選擇 3 位選手，三人包辦該組前 3 名即是預測正確（順序不拘）。',
     pickLabels: ['預測1', '預測2', '預測3'],
     groupPrize: 90000,
     overallPrize: 500000,
@@ -361,7 +361,7 @@ export const YEAR_END_CUP_BET_TYPES: readonly YearEndCupBetTypeConfig[] = [
   {
     id: 'trifecta',
     label: '三連単（Trifecta）',
-    description: '選擇 3 位選手，依序精準命中該組第 1、2、3 名即中獎。',
+    description: '選擇 3 位選手，依序精準命中該組第 1、2、3 名即是預測正確。',
     pickLabels: ['第一名', '第二名', '第三名'],
     groupPrize: 540000,
     overallPrize: HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE,
