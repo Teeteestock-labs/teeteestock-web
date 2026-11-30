@@ -669,14 +669,19 @@ export default function EventsPage() {
                     <tr key={bt.id} className="hover:bg-amber-500/5 transition-colors">
                       <th
                         scope="row"
-                        className="py-2.5 px-3.5 sm:px-4 text-left font-bold text-white whitespace-nowrap"
+                        className="py-2.5 px-3.5 sm:px-4 text-left align-middle"
                       >
-                        {bt.label}
+                        <div className="font-bold text-white leading-snug">
+                          {bt.label}
+                        </div>
+                        <p className="mt-0.5 text-[11px] font-normal text-gray-400 leading-relaxed">
+                          {bt.description}
+                        </p>
                       </th>
-                      <td className="py-2.5 px-3.5 sm:px-4 text-right font-mono font-bold text-amber-100 tabular-nums whitespace-nowrap">
+                      <td className="py-2.5 px-3.5 sm:px-4 text-right align-middle font-mono font-bold text-amber-100 tabular-nums whitespace-nowrap">
                         {bt.groupPrize.toLocaleString()} $TEE
                       </td>
-                      <td className="py-2.5 px-3.5 sm:px-4 text-right font-mono font-black text-[#FFD700] tabular-nums whitespace-nowrap">
+                      <td className="py-2.5 px-3.5 sm:px-4 text-right align-middle font-mono font-black text-[#FFD700] tabular-nums whitespace-nowrap">
                         {bt.overallPrize.toLocaleString()} $TEE
                       </td>
                     </tr>
