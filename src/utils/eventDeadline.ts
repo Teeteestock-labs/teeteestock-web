@@ -213,43 +213,42 @@ export interface YearEndCupContestant {
 }
 
 export const YEAR_END_CUP_GROUP_A_CONTESTANTS: readonly YearEndCupContestant[] = [
+  { jp: '星街すいせい', en: 'Hoshimachi Suisei' },
   { jp: '白上フブキ', en: 'Shirakami Fubuki' },
+  { jp: '大神ミオ', en: 'Ookami Mio' },
   { jp: '姫森ルーナ', en: 'Himemori Luna' },
-  { jp: '鈴鳴つづり', en: 'Suzuna Tsuzuri' },
+  { jp: '雪花ラミィ', en: 'Yukihana Lamy' },
+  { jp: '桃鈴ねね', en: 'Momosuzu Nene' },
   { jp: 'アーニャ・メルフィッサ', en: 'Anya Melfissa' },
-  { jp: 'アキ・ローゼンタール', en: 'Aki Rosenthal' },
   { jp: '一伊那尓栖', en: "Ninomae Ina'nis" },
   { jp: '一条莉々華', en: 'Ichijou Ririka' },
-  { jp: '星街すいせい', en: 'Hoshimachi Suisei' },
-  { jp: '雪花ラミィ', en: 'Yukihana Lamy' },
-  { jp: '大神ミオ', en: 'Ookami Mio' },
-  { jp: '桃鈴ねね', en: 'Momosuzu Nene' },
+  { jp: '鈴鳴つづり', en: 'Suzuna Tsuzuri' },
 ] as const;
 
 export const YEAR_END_CUP_GROUP_B_CONTESTANTS: readonly YearEndCupContestant[] = [
-  { jp: '白銀ノエル', en: 'Shirogane Noel' },
   { jp: '百鬼あやめ', en: 'Nakiri Ayame' },
+  { jp: '兎田ぺこら', en: 'Usada Pekora' },
+  { jp: '白銀ノエル', en: 'Shirogane Noel' },
+  { jp: '森カリオペ', en: 'Mori Calliope' },
   { jp: 'ハコス・ベールズ', en: 'Hakos Baelz' },
-  { jp: '響咲リオナ', en: 'Isaki Riona' },
   { jp: '古石ビジュー', en: 'Koseki Bijou' },
   { jp: '轟はじめ', en: 'Todoroki Hajime' },
-  { jp: '森カリオペ', en: 'Mori Calliope' },
+  { jp: '響咲リオナ', en: 'Isaki Riona' },
   { jp: '水宮枢', en: 'Mizumiya Su' },
-  { jp: '兎田ぺこら', en: 'Usada Pekora' },
   { jp: '熱千めら', en: 'Achichi Mela' },
 ] as const;
 
 export const YEAR_END_CUP_GROUP_C_CONTESTANTS: readonly YearEndCupContestant[] = [
-  { jp: '博衣こより', en: 'Hakui Koyori' },
-  { jp: '風真いろは', en: 'Kazama Iroha' },
-  { jp: '綺々羅々ヴィヴィ', en: 'Kikirara Vivi' },
-  { jp: 'IRyS', en: 'IRyS' },
   { jp: 'さくらみこ', en: 'Sakura Miko' },
-  { jp: 'フワワ・アビスガード', en: 'Fuwawa Abyssgard' },
   { jp: '夏色まつり', en: 'Natsuiro Matsuri' },
-  { jp: '儒烏風亭らでん', en: 'Juufuutei Raden' },
   { jp: '大空スバル', en: 'Oozora Subaru' },
   { jp: '猫又おかゆ', en: 'Nekomata Okayu' },
+  { jp: '博衣こより', en: 'Hakui Koyori' },
+  { jp: '風真いろは', en: 'Kazama Iroha' },
+  { jp: 'IRyS', en: 'IRyS' },
+  { jp: 'フワワ・アビスガード', en: 'Fuwawa Abyssgard' },
+  { jp: '儒烏風亭らでん', en: 'Juufuutei Raden' },
+  { jp: '綺々羅々ヴィヴィ', en: 'Kikirara Vivi' },
 ] as const;
 
 export const YEAR_END_CUP_OVERALL_CONTESTANTS: readonly YearEndCupContestant[] = [
