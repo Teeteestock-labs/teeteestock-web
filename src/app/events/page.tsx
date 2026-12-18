@@ -23,6 +23,7 @@ import {
   HOLO_YEAR_END_CUP_DEADLINE_TEXT,
   YEAR_END_CUP_GROUPS,
   YEAR_END_CUP_BET_TYPES,
+  YEAR_END_CUP_OVERALL_VACANT_LABEL,
   getYearEndCupBetTypeConfig,
   getYearEndCupPrize,
   formatYearEndCupContestantLabel,
@@ -713,6 +714,7 @@ export default function EventsPage() {
               const isSubmittingThis = submittingGroup === group.key;
               const groupWinningTop3 = yearEndCupWinningGroups?.[group.key] || null;
               const groupEval = yearEndCupEval?.groups?.[group.key] || null;
+              const isGroupVacant = yearEndCupIsSettled && group.key === "overall" && !groupWinningTop3;
 
               return (
                 <div
@@ -730,7 +732,11 @@ export default function EventsPage() {
                       </span>
                     </div>
 
-                    {yearEndCupIsSettled && groupEval ? (
+                    {isGroupVacant ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-gray-800/90 text-amber-300 border border-amber-500/40">
+                        {YEAR_END_CUP_OVERALL_VACANT_LABEL}
+                      </span>
+                    ) : yearEndCupIsSettled && groupEval ? (
                       groupEval.won ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black bg-[#00FFA3]/15 text-[#00FFA3] border border-[#00FFA3]/50">
                           🎉 中獎 +{groupEval.amount.toLocaleString()} $TEE
@@ -748,14 +754,21 @@ export default function EventsPage() {
                     ) : null}
                   </div>
 
-                  {/* 已結算該組前三名結果 */}
-                  {yearEndCupIsSettled && groupWinningTop3 && (
-                    <div className="w-full py-2.5 px-3.5 rounded-xl bg-gradient-to-r from-amber-500/15 via-yellow-500/15 to-amber-500/15 border border-amber-400/40 text-xs font-black text-amber-200 flex items-center justify-between gap-2 flex-wrap">
-                      <span>🏆 最終結果：</span>
-                      <span className="text-white">
-                        🥇 {groupWinningTop3[0]} / 🥈 {groupWinningTop3[1]} / 🥉 {groupWinningTop3[2]}
-                      </span>
-                    </div>
+                  {/* 已結算該組前三名結果或從缺 */}
+                  {yearEndCupIsSettled && (
+                    groupWinningTop3 ? (
+                      <div className="w-full py-2.5 px-3.5 rounded-xl bg-gradient-to-r from-amber-500/15 via-yellow-500/15 to-amber-500/15 border border-amber-400/40 text-xs font-black text-amber-200 flex items-center justify-between gap-2 flex-wrap">
+                        <span>🏆 最終結果：</span>
+                        <span className="text-white">
+                          🥇 {groupWinningTop3[0]} / 🥈 {groupWinningTop3[1]} / 🥉 {groupWinningTop3[2]}
+                        </span>
+                      </div>
+                    ) : isGroupVacant ? (
+                      <div className="w-full py-2.5 px-3.5 rounded-xl bg-gray-800/70 border border-gray-600/60 text-xs font-black text-gray-200 flex items-center justify-between gap-2 flex-wrap">
+                        <span>🏆 最終結果：</span>
+                        <span className="text-amber-300">{YEAR_END_CUP_OVERALL_VACANT_LABEL}</span>
+                      </div>
+                    ) : null
                   )}
 
                   {/* 下拉選單 1：玩法 */}

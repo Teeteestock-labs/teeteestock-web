@@ -13,6 +13,7 @@ export const HOLO_TRIATHLON_LIVE_URL: string | null = null;
 export const HOLO_YEAR_END_CUP_LIVE_URL: string | null = null;
 export const HOLO_YEAR_END_CUP_DEADLINE_TEXT = '12/18 00:00 UTC+8';
 export const HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE = 1000000;
+export const YEAR_END_CUP_OVERALL_VACANT_LABEL = '因比賽中止從缺';
 
 export interface TriathlonContestant {
   id: string;
@@ -373,7 +374,12 @@ export interface YearEndCupGroupPrediction {
 }
 
 export type YearEndCupUserPredictions = Partial<Record<YearEndCupGroupKey, YearEndCupGroupPrediction>>;
-export type YearEndCupWinningResult = Record<YearEndCupGroupKey, [string, string, string]>;
+export interface YearEndCupWinningResult {
+  A: [string, string, string];
+  B: [string, string, string];
+  C: [string, string, string];
+  overall: [string, string, string] | null;
+}
 
 export function getYearEndCupGroupConfig(groupKey: string): YearEndCupGroupConfig | undefined {
   return YEAR_END_CUP_GROUPS.find((g) => g.key === groupKey);
@@ -487,9 +493,22 @@ export function parseYearEndCupWinningResult(
 
   const result = {} as YearEndCupWinningResult;
   for (const group of YEAR_END_CUP_GROUPS) {
-    const arr = obj[group.key];
-    if (!Array.isArray(arr) || arr.length !== 3) return null;
-    const picks = arr.map((v: unknown) => String(v).trim());
+    const rawEntry = obj[group.key];
+    if (group.key === 'overall') {
+      if (rawEntry === null || rawEntry === undefined) {
+        result.overall = null;
+        continue;
+      }
+      if (
+        Array.isArray(rawEntry) &&
+        rawEntry.every((v: unknown) => !String(v ?? '').trim())
+      ) {
+        result.overall = null;
+        continue;
+      }
+    }
+    if (!Array.isArray(rawEntry) || rawEntry.length !== 3) return null;
+    const picks = rawEntry.map((v: unknown) => String(v ?? '').trim());
     const seen = new Set<string>();
     for (const p of picks) {
       if (!p || !group.contestants.includes(p) || seen.has(p)) {
@@ -514,7 +533,7 @@ export interface YearEndCupGroupEvalResult {
 export function evaluateYearEndCupGroupPayout(
   groupKey: YearEndCupGroupKey,
   pred: YearEndCupGroupPrediction | undefined,
-  actualTop3: readonly [string, string, string] | undefined
+  actualTop3: readonly [string, string, string] | null | undefined
 ): YearEndCupGroupEvalResult {
   if (!pred || !actualTop3) {
     return { won: false, amount: 0, betLabel: '' };
@@ -623,7 +642,10 @@ export function formatYearEndCupChoiceSummary(predictionRaw: string | null | und
 export function formatYearEndCupWinningSummary(winningRaw: string | null | undefined): string {
   const wins = parseYearEndCupWinningResult(winningRaw);
   if (!wins) return '';
-  return YEAR_END_CUP_GROUPS.map((g) => `${g.label}: ${wins[g.key].join(' / ')}`).join(' | ');
+  return YEAR_END_CUP_GROUPS.map((g) => {
+    const top3 = wins[g.key];
+    return `${g.label}: ${top3 ? top3.join(' / ') : YEAR_END_CUP_OVERALL_VACANT_LABEL}`;
+  }).join(' | ');
 }
 
 /**

@@ -9,7 +9,9 @@ import {
   HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE,
   TRIATHLON_CONTESTANTS,
   YEAR_END_CUP_GROUPS,
+  YEAR_END_CUP_OVERALL_VACANT_LABEL,
   type YearEndCupGroupKey,
+  type YearEndCupWinningResult,
   parseTriathlonTrifecta,
   formatTriathlonTrifecta,
   evaluateTriathlonPayout,
@@ -60,13 +62,15 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
   const isYearEndCup = data.id === HOLO_YEAR_END_CUP_EVENT_ID;
   const isTriathlon = data.id === HOLO_TRIATHLON_EVENT_ID;
   const [yearEndCupResults, setYearEndCupResults] = useState<Record<YearEndCupGroupKey, [string, string, string]>>(
-    () =>
-      parseYearEndCupWinningResult(data.winningChoice) || {
-        A: ['', '', ''],
-        B: ['', '', ''],
-        C: ['', '', ''],
-        overall: ['', '', ''],
-      }
+    () => {
+      const parsed = parseYearEndCupWinningResult(data.winningChoice);
+      return {
+        A: parsed?.A || ['', '', ''],
+        B: parsed?.B || ['', '', ''],
+        C: parsed?.C || ['', '', ''],
+        overall: parsed?.overall || ['', '', ''],
+      };
+    }
   );
   const [triathlonPicks, setTriathlonPicks] = useState<[string, string, string]>(
     () => parseTriathlonTrifecta(data.winningChoice) || ['', '', '']
@@ -97,8 +101,18 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
     };
     setYearEndCupResults(nextAll);
 
-    const allReady = YEAR_END_CUP_GROUPS.every((g) => nextAll[g.key][0] && nextAll[g.key][1] && nextAll[g.key][2]);
-    setSelectedChampion(allReady ? JSON.stringify(nextAll) : null);
+    const abcReady = (['A', 'B', 'C'] as const).every((k) => nextAll[k][0] && nextAll[k][1] && nextAll[k][2]);
+    if (abcReady) {
+      const payload: YearEndCupWinningResult = {
+        A: nextAll.A,
+        B: nextAll.B,
+        C: nextAll.C,
+        overall: null,
+      };
+      setSelectedChampion(JSON.stringify(payload));
+    } else {
+      setSelectedChampion(null);
+    }
   };
 
   const updateTriathlonSlot = (slotIdx: 0 | 1 | 2, value: string) => {
@@ -633,7 +647,7 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                   ) : (
                     <span className="text-xs text-gray-500">
                       {isYearEndCup
-                        ? "請指定四組前三名試算"
+                        ? "請指定 A / B / C 三組前三名試算"
                         : isTriathlon
                         ? "請指定 1st / 2nd / 3rd 試算"
                         : "請選取下方選項試算"}
@@ -680,12 +694,12 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                 )}
               </div>
 
-              {/* [ホロ年末CUP2026] 四組前三名統一結算面板 */}
+              {/* [ホロ年末CUP2026] A / B / C 三組前三名統一結算面板 */}
               {isYearEndCup && (
                 <div className="p-4 rounded-xl bg-gray-950/60 border border-amber-500/30 space-y-4">
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <span className="text-xs font-black text-amber-300">
-                      指定四組最終前三名結果（A組、B組、C組、總預測皆選滿後方可統一結算發放）
+                      指定 A、B、C 三組最終前三名結果（選滿即可發放；總預測將自動標記為「{YEAR_END_CUP_OVERALL_VACANT_LABEL}」）
                     </span>
                     {!isSettled && selectedChampion && (
                       <button
@@ -707,40 +721,32 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                           <span className="text-xs font-black text-white">{group.label}</span>
                           <span className="text-[10px] text-gray-400">{group.count} 名參賽</span>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          {(['🥇 1st', '🥈 2nd', '🥉 3rd'] as const).map((rankLabel, slotIdx) => (
-                            <div key={rankLabel} className="space-y-1">
-                              <label className="text-[10px] font-bold text-gray-400 block">{rankLabel}</label>
-                              <select
-                                disabled={isSettled}
-                                value={yearEndCupResults[group.key][slotIdx]}
-                                onChange={(e) => updateYearEndCupSlot(group.key, slotIdx as 0 | 1 | 2, e.target.value)}
-                                className="w-full bg-gray-950 border border-gray-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400 disabled:opacity-60"
-                              >
-                                <option value="">-- 第 {slotIdx + 1} 名 --</option>
-                                {group.key === "overall"
-                                  ? YEAR_END_CUP_GROUPS.filter((g) => g.key !== "overall").map((subGroup) => (
-                                      <optgroup
-                                        key={subGroup.key}
-                                        label={subGroup.label}
-                                        className="bg-gray-950 text-amber-300"
-                                      >
-                                        {subGroup.contestants.map((name) => (
-                                          <option key={name} value={name} className="bg-gray-950 text-white">
-                                            {formatYearEndCupContestantLabel(name)}
-                                          </option>
-                                        ))}
-                                      </optgroup>
-                                    ))
-                                  : group.contestants.map((name) => (
-                                      <option key={name} value={name}>
-                                        {formatYearEndCupContestantLabel(name)}
-                                      </option>
-                                    ))}
-                              </select>
-                            </div>
-                          ))}
-                        </div>
+                        {group.key === "overall" ? (
+                          <div className="py-3 px-3 rounded-lg bg-gray-950/80 border border-amber-500/30 text-xs font-bold text-amber-300 text-center">
+                            {YEAR_END_CUP_OVERALL_VACANT_LABEL}（無須選擇，確認發放後前台將顯示此狀態）
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            {(['🥇 1st', '🥈 2nd', '🥉 3rd'] as const).map((rankLabel, slotIdx) => (
+                              <div key={rankLabel} className="space-y-1">
+                                <label className="text-[10px] font-bold text-gray-400 block">{rankLabel}</label>
+                                <select
+                                  disabled={isSettled}
+                                  value={yearEndCupResults[group.key][slotIdx]}
+                                  onChange={(e) => updateYearEndCupSlot(group.key, slotIdx as 0 | 1 | 2, e.target.value)}
+                                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400 disabled:opacity-60"
+                                >
+                                  <option value="">-- 第 {slotIdx + 1} 名 --</option>
+                                  {group.contestants.map((name) => (
+                                    <option key={name} value={name}>
+                                      {formatYearEndCupContestantLabel(name)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1044,7 +1050,7 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
             <div className="space-y-3 bg-gray-950/70 p-4 rounded-xl border border-gray-800 text-xs">
               <div className="flex justify-between items-center py-1 border-b border-gray-800/80 gap-2">
                 <span className="text-gray-400 shrink-0">
-                  {isYearEndCup ? "四組最終結果：" : isTriathlon ? "前三名結果：" : "優勝結果選項："}
+                  {isYearEndCup ? "最終結算結果：" : isTriathlon ? "前三名結果：" : "優勝結果選項："}
                 </span>
                 <span className="text-sm font-black text-amber-400 text-right">
                   【{isYearEndCup ? formatYearEndCupWinningSummary(selectedChampion) : selectedChampion}】
@@ -1052,14 +1058,22 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
               </div>
               {isYearEndCup ? (
                 <>
-                  {YEAR_END_CUP_GROUPS.map((g) => (
-                    <div key={g.key} className="flex justify-between items-center py-1 border-b border-gray-800/80">
-                      <span className="text-gray-400">{g.label}中獎人數：</span>
-                      <span className="font-bold text-amber-300">
-                        {yearEndCupPreview.perGroupWinners[g.key]} 人
-                      </span>
-                    </div>
-                  ))}
+                  {YEAR_END_CUP_GROUPS.map((g) => {
+                    const isOverallVacant =
+                      g.key === 'overall' && !parseYearEndCupWinningResult(selectedChampion)?.overall;
+                    return (
+                      <div key={g.key} className="flex justify-between items-center py-1 border-b border-gray-800/80">
+                        <span className="text-gray-400">
+                          {isOverallVacant ? `${g.label}結果：` : `${g.label}中獎人數：`}
+                        </span>
+                        <span className={isOverallVacant ? "font-bold text-gray-300" : "font-bold text-amber-300"}>
+                          {isOverallVacant
+                            ? YEAR_END_CUP_OVERALL_VACANT_LABEL
+                            : `${yearEndCupPreview.perGroupWinners[g.key]} 人`}
+                        </span>
+                      </div>
+                    );
+                  })}
                   <div className="flex justify-between items-center py-1 border-b border-gray-800/80">
                     <span className="text-gray-400">總中獎玩家數：</span>
                     <span className="text-sm font-black text-white">{estimatedWinners} 人</span>
