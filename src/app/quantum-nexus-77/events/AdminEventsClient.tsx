@@ -20,6 +20,7 @@ import {
   formatYearEndCupChoiceSummary,
   formatYearEndCupWinningSummary,
   formatYearEndCupContestantLabel,
+  computeYearEndCupWinningBreakdown,
 } from "@/utils/eventDeadline";
 
 export interface OptionStat {
@@ -284,6 +285,22 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
       }
     }
     return { winnerCount, totalPayout, perGroupWinners: emptyPerGroup };
+  })();
+
+  const yearEndCupWinningBreakdown = (() => {
+    if (!isYearEndCup) return [];
+    const list = data.allPredictionChoices || data.recentPredictions.map((p) => p.choice);
+    const settledParsed = isSettled ? parseYearEndCupWinningResult(data.winningChoice) : null;
+    const pickReadyTop3 = (gk: 'A' | 'B' | 'C') => {
+      if (isSettled) return settledParsed?.[gk] || null;
+      const arr = yearEndCupResults[gk];
+      return arr[0] && arr[1] && arr[2] ? arr : null;
+    };
+    return computeYearEndCupWinningBreakdown(list, {
+      A: pickReadyTop3('A'),
+      B: pickReadyTop3('B'),
+      C: pickReadyTop3('C'),
+    });
   })();
 
   const triathlonBreakdown = (() => {
@@ -752,6 +769,78 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                   </div>
                 </div>
               )}
+
+              {/* A / B / C 各組各選項猜中人數統計表（僅有猜中項目時顯示） */}
+              {isYearEndCup && yearEndCupWinningBreakdown.length > 0 && (() => {
+                const totalWinningEntries = yearEndCupWinningBreakdown.reduce((acc, r) => acc + r.count, 0);
+                const totalWinningAmount = yearEndCupWinningBreakdown.reduce((acc, r) => acc + r.subtotal, 0);
+                return (
+                  <div className="p-4 rounded-xl bg-gray-950/60 border border-emerald-500/30 space-y-3">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-black text-emerald-300">
+                          A / B / C 各組各選項猜中人數
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-[#00FFA3] border border-[#00FFA3]/30">
+                          {isSettled ? '最終結算統計' : '即時試算'}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-mono text-gray-400">
+                        共 {totalWinningEntries} 組次猜中
+                      </span>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs font-mono border-collapse">
+                        <thead className="bg-gray-900/80 text-gray-400 border-b border-gray-800">
+                          <tr>
+                            <th scope="col" className="py-2 px-3 text-left whitespace-nowrap">組別</th>
+                            <th scope="col" className="py-2 px-3 text-left whitespace-nowrap">選項（玩法）</th>
+                            <th scope="col" className="py-2 px-3 text-right whitespace-nowrap">猜中人數</th>
+                            <th scope="col" className="py-2 px-3 text-right whitespace-nowrap">單筆獎金</th>
+                            <th scope="col" className="py-2 px-3 text-right whitespace-nowrap">小計發放</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-800/60">
+                          {yearEndCupWinningBreakdown.map((row) => (
+                            <tr key={`${row.groupKey}-${row.betType}`} className="hover:bg-gray-800/30">
+                              <td className="py-2 px-3 font-bold text-amber-200 whitespace-nowrap">
+                                {row.groupLabel}
+                              </td>
+                              <td className="py-2 px-3 text-white whitespace-nowrap">
+                                {row.betLabel}
+                              </td>
+                              <td className="py-2 px-3 text-right font-bold text-[#00FFA3] tabular-nums whitespace-nowrap">
+                                {row.count} 人
+                              </td>
+                              <td className="py-2 px-3 text-right text-gray-300 tabular-nums whitespace-nowrap">
+                                {row.unitPrize.toLocaleString()} $TEE
+                              </td>
+                              <td className="py-2 px-3 text-right font-bold text-[#FFD700] tabular-nums whitespace-nowrap">
+                                {row.subtotal.toLocaleString()} $TEE
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="bg-gray-900/60 border-t border-gray-700/80 font-bold">
+                          <tr>
+                            <td colSpan={2} className="py-2 px-3 text-left text-gray-300">
+                              合計
+                            </td>
+                            <td className="py-2 px-3 text-right text-[#00FFA3] tabular-nums whitespace-nowrap">
+                              {totalWinningEntries} 組次
+                            </td>
+                            <td className="py-2 px-3" />
+                            <td className="py-2 px-3 text-right text-[#FFD700] tabular-nums whitespace-nowrap">
+                              {totalWinningAmount.toLocaleString()} $TEE
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* 三連單前三名結果指定面板（僅 ホロドリトライアスロン 三連單 顯示） */}
               {isTriathlon && (

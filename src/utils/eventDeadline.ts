@@ -590,6 +590,65 @@ export interface YearEndCupTotalEvalResult {
   groups: Record<YearEndCupGroupKey, YearEndCupGroupEvalResult>;
 }
 
+export interface YearEndCupWinningOptionStat {
+  groupKey: 'A' | 'B' | 'C';
+  groupLabel: string;
+  betType: YearEndCupBetType;
+  betLabel: string;
+  count: number;
+  unitPrize: number;
+  subtotal: number;
+}
+
+/**
+ * 統計 A / B / C 三組各玩法猜中人數與小計（僅回傳有猜中的項目）
+ */
+export function computeYearEndCupWinningBreakdown(
+  predictionRaws: readonly string[],
+  groupTop3: Partial<Record<'A' | 'B' | 'C', readonly [string, string, string] | null | undefined>>
+): YearEndCupWinningOptionStat[] {
+  const abcGroups: readonly ('A' | 'B' | 'C')[] = ['A', 'B', 'C'];
+  const counts: Record<'A' | 'B' | 'C', Map<YearEndCupBetType, number>> = {
+    A: new Map(),
+    B: new Map(),
+    C: new Map(),
+  };
+
+  for (const raw of predictionRaws) {
+    const preds = parseYearEndCupUserPredictions(raw);
+    for (const gk of abcGroups) {
+      const top3 = groupTop3[gk];
+      const pred = preds[gk];
+      if (!top3 || !pred) continue;
+      const evalRes = evaluateYearEndCupGroupPayout(gk, pred, top3);
+      if (evalRes.won) {
+        counts[gk].set(pred.betType, (counts[gk].get(pred.betType) || 0) + 1);
+      }
+    }
+  }
+
+  const rows: YearEndCupWinningOptionStat[] = [];
+  for (const gk of abcGroups) {
+    const groupLabel = getYearEndCupGroupConfig(gk)?.label || gk;
+    for (const bt of YEAR_END_CUP_BET_TYPES) {
+      const count = counts[gk].get(bt.id) || 0;
+      if (count > 0) {
+        rows.push({
+          groupKey: gk,
+          groupLabel,
+          betType: bt.id,
+          betLabel: bt.label,
+          count,
+          unitPrize: bt.groupPrize,
+          subtotal: count * bt.groupPrize,
+        });
+      }
+    }
+  }
+
+  return rows;
+}
+
 /**
  * 評估玩家四組獨立對獎與累計總獎金
  */
