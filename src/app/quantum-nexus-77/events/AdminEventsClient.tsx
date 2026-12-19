@@ -231,7 +231,7 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
       setNotification({
         type: 'success',
         message: targetArchive
-          ? '📁 企劃已成功標記為結束！前台將以書籤折疊方式保存顯示。'
+          ? '📁 企劃已成功標記為結束！'
           : '📂 企劃已解除結束標記！',
       });
     } catch (err: any) {
