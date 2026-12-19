@@ -590,8 +590,33 @@ export interface YearEndCupTotalEvalResult {
   groups: Record<YearEndCupGroupKey, YearEndCupGroupEvalResult>;
 }
 
+/**
+ * 解析並驗證「總預測」前三名結果陣列或 JSON 字串
+ */
+export function parseYearEndCupOverallTop3(raw: unknown): [string, string, string] | null {
+  if (!raw) return null;
+  let arr: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      arr = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(arr) || arr.length !== 3) return null;
+  const picks = arr.map((v: unknown) => String(v ?? '').trim());
+  const seen = new Set<string>();
+  for (const p of picks) {
+    if (!p || !YEAR_END_CUP_OVERALL.includes(p) || seen.has(p)) {
+      return null;
+    }
+    seen.add(p);
+  }
+  return [picks[0], picks[1], picks[2]];
+}
+
 export interface YearEndCupWinningOptionStat {
-  groupKey: 'A' | 'B' | 'C';
+  groupKey: YearEndCupGroupKey;
   groupLabel: string;
   betType: YearEndCupBetType;
   betLabel: string;
@@ -601,22 +626,23 @@ export interface YearEndCupWinningOptionStat {
 }
 
 /**
- * 統計 A / B / C 三組各玩法猜中人數與小計（僅回傳有猜中的項目）
+ * 統計各組各玩法猜中人數與小計（僅回傳有猜中的項目）
  */
 export function computeYearEndCupWinningBreakdown(
   predictionRaws: readonly string[],
-  groupTop3: Partial<Record<'A' | 'B' | 'C', readonly [string, string, string] | null | undefined>>
+  groupTop3: Partial<Record<YearEndCupGroupKey, readonly [string, string, string] | null | undefined>>
 ): YearEndCupWinningOptionStat[] {
-  const abcGroups: readonly ('A' | 'B' | 'C')[] = ['A', 'B', 'C'];
-  const counts: Record<'A' | 'B' | 'C', Map<YearEndCupBetType, number>> = {
+  const counts: Record<YearEndCupGroupKey, Map<YearEndCupBetType, number>> = {
     A: new Map(),
     B: new Map(),
     C: new Map(),
+    overall: new Map(),
   };
 
   for (const raw of predictionRaws) {
     const preds = parseYearEndCupUserPredictions(raw);
-    for (const gk of abcGroups) {
+    for (const group of YEAR_END_CUP_GROUPS) {
+      const gk = group.key;
       const top3 = groupTop3[gk];
       const pred = preds[gk];
       if (!top3 || !pred) continue;
@@ -628,19 +654,20 @@ export function computeYearEndCupWinningBreakdown(
   }
 
   const rows: YearEndCupWinningOptionStat[] = [];
-  for (const gk of abcGroups) {
-    const groupLabel = getYearEndCupGroupConfig(gk)?.label || gk;
+  for (const group of YEAR_END_CUP_GROUPS) {
+    const gk = group.key;
     for (const bt of YEAR_END_CUP_BET_TYPES) {
       const count = counts[gk].get(bt.id) || 0;
       if (count > 0) {
+        const unitPrize = getYearEndCupPrize(gk, bt.id);
         rows.push({
           groupKey: gk,
-          groupLabel,
+          groupLabel: group.label,
           betType: bt.id,
           betLabel: bt.label,
           count,
-          unitPrize: bt.groupPrize,
-          subtotal: count * bt.groupPrize,
+          unitPrize,
+          subtotal: count * unitPrize,
         });
       }
     }

@@ -2,7 +2,12 @@
 
 import { useState } from "react";
 import { Trophy, Coins, Users, CheckCircle2, Circle, AlertTriangle, ShieldCheck, Lock, Unlock, FolderArchive, ChevronDown, ExternalLink } from "lucide-react";
-import { settleChampionAction, toggleEventLockAction, toggleEventArchiveAction } from "./actions";
+import {
+  settleChampionAction,
+  settleYearEndCupOverallAction,
+  toggleEventLockAction,
+  toggleEventArchiveAction,
+} from "./actions";
 import {
   HOLO_TRIATHLON_EVENT_ID,
   HOLO_YEAR_END_CUP_EVENT_ID,
@@ -15,7 +20,9 @@ import {
   parseTriathlonTrifecta,
   formatTriathlonTrifecta,
   evaluateTriathlonPayout,
+  parseYearEndCupUserPredictions,
   parseYearEndCupWinningResult,
+  evaluateYearEndCupGroupPayout,
   evaluateYearEndCupTotalPayout,
   formatYearEndCupChoiceSummary,
   formatYearEndCupWinningSummary,
@@ -78,12 +85,39 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
   );
   const [selectedChampion, setSelectedChampion] = useState<string | null>(data.winningChoice);
   const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
+  const [overallSupplementPicks, setOverallSupplementPicks] = useState<[string, string, string]>(['', '', '']);
+  const [showOverallConfirmModal, setShowOverallConfirmModal] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const isSettled = data.isSettled;
   const isEnded = data.isSettled || data.isArchived;
-  const [isExpanded, setIsExpanded] = useState<boolean>(!isEnded);
+  const parsedSettledWinning =
+    isYearEndCup && isSettled ? parseYearEndCupWinningResult(data.winningChoice) : null;
+  const canSettleOverallSupplement = Boolean(
+    isYearEndCup && isSettled && parsedSettledWinning && parsedSettledWinning.overall === null
+  );
+  const [isExpanded, setIsExpanded] = useState<boolean>(
+    !isEnded || (!data.isArchived && canSettleOverallSupplement)
+  );
+
+  const isOverallSupplementReady = Boolean(
+    overallSupplementPicks[0] && overallSupplementPicks[1] && overallSupplementPicks[2]
+  );
+
+  const updateOverallSupplementSlot = (slotIdx: 0 | 1 | 2, value: string) => {
+    if (!canSettleOverallSupplement) return;
+    const next: [string, string, string] = [...overallSupplementPicks] as [string, string, string];
+    if (value) {
+      for (let i = 0; i < 3; i++) {
+        if (i !== slotIdx && next[i] === value) {
+          next[i] = '';
+        }
+      }
+    }
+    next[slotIdx] = value;
+    setOverallSupplementPicks(next);
+  };
 
   const updateYearEndCupSlot = (groupKey: YearEndCupGroupKey, slotIdx: 0 | 1 | 2, value: string) => {
     if (isSettled) return;
@@ -262,6 +296,44 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
     }
   };
 
+  const handleConfirmOverallSupplement = async () => {
+    if (!canSettleOverallSupplement || !isOverallSupplementReady || isSubmitting) return;
+    setIsSubmitting(true);
+    setNotification(null);
+
+    try {
+      const res = await settleYearEndCupOverallAction(data.id, overallSupplementPicks);
+      if (!res.success || !res.data) {
+        setNotification({ type: 'error', message: res.error || '補發總預測獎金失敗，請稍後再試。' });
+        setShowOverallConfirmModal(false);
+        return;
+      }
+
+      const result = res.data;
+      setData((prev) => ({
+        ...prev,
+        winningChoice: result.winningChoice,
+        winnerCount: result.totalWinnerCount,
+        totalPayout: result.totalPayout,
+      }));
+      setYearEndCupResults((prev) => ({
+        ...prev,
+        overall: overallSupplementPicks,
+      }));
+      setSelectedChampion(result.winningChoice);
+      setShowOverallConfirmModal(false);
+      setNotification({
+        type: 'success',
+        message: `🏆 總預測補結算完成！共 ${result.overallWinnerCount} 位玩家補發 ${result.overallPayout.toLocaleString()} $TEE（A/B/C 已發放紀錄維持不動）。`,
+      });
+    } catch (err: any) {
+      setNotification({ type: 'error', message: err.message || '網路異常，補發失敗。' });
+      setShowOverallConfirmModal(false);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const isSpecialPriority = data.id === 'yubi_sumo_tournament' && selectedChampion === 'PekoViVi決賽對決（優先選項）';
   const selectedStat = data.options.find((o) => o.name === selectedChampion);
   const yearEndCupPreview = (() => {
@@ -287,6 +359,24 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
     return { winnerCount, totalPayout, perGroupWinners: emptyPerGroup };
   })();
 
+  const overallSupplementPreview = (() => {
+    if (!canSettleOverallSupplement || !isOverallSupplementReady) {
+      return { winnerCount: 0, totalPayout: 0 };
+    }
+    const list = data.allPredictionChoices || data.recentPredictions.map((p) => p.choice);
+    let winnerCount = 0;
+    let totalPayout = 0;
+    for (const c of list) {
+      const preds = parseYearEndCupUserPredictions(c);
+      const evalRes = evaluateYearEndCupGroupPayout('overall', preds.overall, overallSupplementPicks);
+      if (evalRes.won && evalRes.amount > 0) {
+        winnerCount += 1;
+        totalPayout += evalRes.amount;
+      }
+    }
+    return { winnerCount, totalPayout };
+  })();
+
   const yearEndCupWinningBreakdown = (() => {
     if (!isYearEndCup) return [];
     const list = data.allPredictionChoices || data.recentPredictions.map((p) => p.choice);
@@ -296,10 +386,14 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
       const arr = yearEndCupResults[gk];
       return arr[0] && arr[1] && arr[2] ? arr : null;
     };
+    const overallTop3 = isSettled
+      ? (settledParsed?.overall ?? (canSettleOverallSupplement && isOverallSupplementReady ? overallSupplementPicks : null))
+      : null;
     return computeYearEndCupWinningBreakdown(list, {
       A: pickReadyTop3('A'),
       B: pickReadyTop3('B'),
       C: pickReadyTop3('C'),
+      overall: overallTop3,
     });
   })();
 
@@ -406,10 +500,18 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                   {data.title}
                 </span>
                 {isSettled ? (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1">
-                    <Trophy className="w-3 h-3 text-amber-400" />
-                    已結算落幕
-                  </span>
+                  <>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1">
+                      <Trophy className="w-3 h-3 text-amber-400" />
+                      已結算落幕
+                    </span>
+                    {canSettleOverallSupplement && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-[#00FFA3] border border-[#00FFA3]/40 flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#00FFA3] animate-pulse" />
+                        可補結算總預測
+                      </span>
+                    )}
+                  </>
                 ) : data.isLocked ? (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/20 text-red-300 border border-red-500/40 flex items-center gap-1">
                     <Lock className="w-3 h-3 text-red-400" />
@@ -688,13 +790,15 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                     本次企劃預測選項與得票統計
                   </h2>
                   <p className="text-xs text-gray-400 mt-1">
-                    {isSettled
+                    {canSettleOverallSupplement
+                      ? "A、B、C 三組已完成發放且維持不動；總預測可單獨補選前三名並補發獎金。"
+                      : isSettled
                       ? "本企劃已完成結算，優勝選項已公佈在前台特別企劃頁面。"
                       : "點選最終賽事結果選項，點擊下方「確認優勝」按鈕後將立即對外公佈並自動加值獎金。"}
                   </p>
                 </div>
 
-                {!isSettled && (
+                {!isSettled ? (
                   <button
                     type="button"
                     onClick={handleOpenConfirm}
@@ -708,15 +812,37 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                     <Trophy className="w-4 h-4 text-slate-950" />
                     <span>確認優勝並發放獎金</span>
                   </button>
-                )}
+                ) : canSettleOverallSupplement ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isOverallSupplementReady && !isSubmitting) {
+                        setShowOverallConfirmModal(true);
+                      }
+                    }}
+                    disabled={!isOverallSupplementReady || isSubmitting}
+                    className={`px-6 py-3 rounded-xl font-black text-sm tracking-wide transition-all shadow-xl flex items-center justify-center gap-2 select-none ${
+                      isOverallSupplementReady && !isSubmitting
+                        ? "bg-gradient-to-r from-[#00FFA3] to-emerald-400 text-slate-950 hover:brightness-110 active:scale-95 cursor-pointer shadow-emerald-950/40"
+                        : "bg-gray-800 text-gray-500 border border-gray-700 cursor-not-allowed"
+                    }`}
+                  >
+                    <Trophy className="w-4 h-4" />
+                    <span>確認總預測並補發獎金</span>
+                  </button>
+                ) : null}
               </div>
 
-              {/* [ホロ年末CUP2026] A / B / C 三組前三名統一結算面板 */}
+              {/* [ホロ年末CUP2026] A / B / C 三組前三名統一結算面板（含總預測事後補結算） */}
               {isYearEndCup && (
                 <div className="p-4 rounded-xl bg-gray-950/60 border border-amber-500/30 space-y-4">
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <span className="text-xs font-black text-amber-300">
-                      指定 A、B、C 三組最終前三名結果（選滿即可發放；總預測將自動標記為「{YEAR_END_CUP_OVERALL_VACANT_LABEL}」）
+                      {canSettleOverallSupplement
+                        ? "A、B、C 三組已發放且維持不動；若總預測恢復，請選出總預測前三名並點擊「確認總預測並補發獎金」進行補發。"
+                        : isSettled && parsedSettledWinning?.overall
+                        ? "四組結果皆已完成結算與發放。"
+                        : `指定 A、B、C 三組最終前三名結果（選滿即可發放；總預測將自動標記為「${YEAR_END_CUP_OVERALL_VACANT_LABEL}」）`}
                     </span>
                     {!isSettled && selectedChampion && (
                       <button
@@ -730,59 +856,155 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                         全部清空
                       </button>
                     )}
+                    {canSettleOverallSupplement && overallSupplementPicks.some(Boolean) && (
+                      <button
+                        type="button"
+                        onClick={() => setOverallSupplementPicks(['', '', ''])}
+                        className="text-[11px] text-gray-400 hover:text-white underline cursor-pointer"
+                      >
+                        清空重選
+                      </button>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {YEAR_END_CUP_GROUPS.map((group) => (
-                      <div key={group.key} className="p-3.5 rounded-xl bg-gray-900/80 border border-gray-800 space-y-2.5">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-black text-white">{group.label}</span>
-                          <span className="text-[10px] text-gray-400">{group.count} 名參賽</span>
-                        </div>
-                        {group.key === "overall" ? (
-                          <div className="py-3 px-3 rounded-lg bg-gray-950/80 border border-amber-500/30 text-xs font-bold text-amber-300 text-center">
-                            {YEAR_END_CUP_OVERALL_VACANT_LABEL}（無須選擇，確認發放後前台將顯示此狀態）
+                    {YEAR_END_CUP_GROUPS.map((group) => {
+                      const isGroupPaid =
+                        isSettled && (group.key !== "overall" || Boolean(parsedSettledWinning?.overall));
+
+                      return (
+                        <div key={group.key} className="p-3.5 rounded-xl bg-gray-900/80 border border-gray-800 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-black text-white">{group.label}</span>
+                              {isGroupPaid && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                                  已發放
+                                </span>
+                              )}
+                              {group.key === "overall" && canSettleOverallSupplement && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-[#00FFA3] border border-[#00FFA3]/30">
+                                  開放補發
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[10px] text-gray-400">{group.count} 名參賽</span>
                           </div>
-                        ) : (
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            {(['🥇 1st', '🥈 2nd', '🥉 3rd'] as const).map((rankLabel, slotIdx) => (
-                              <div key={rankLabel} className="space-y-1">
-                                <label className="text-[10px] font-bold text-gray-400 block">{rankLabel}</label>
-                                <select
-                                  disabled={isSettled}
-                                  value={yearEndCupResults[group.key][slotIdx]}
-                                  onChange={(e) => updateYearEndCupSlot(group.key, slotIdx as 0 | 1 | 2, e.target.value)}
-                                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400 disabled:opacity-60"
-                                >
-                                  <option value="">-- 第 {slotIdx + 1} 名 --</option>
-                                  {group.contestants.map((name) => (
-                                    <option key={name} value={name}>
-                                      {formatYearEndCupContestantLabel(name)}
-                                    </option>
-                                  ))}
-                                </select>
+                          {group.key === "overall" ? (
+                            !isSettled ? (
+                              <div className="py-3 px-3 rounded-lg bg-gray-950/80 border border-amber-500/30 text-xs font-bold text-amber-300 text-center">
+                                {YEAR_END_CUP_OVERALL_VACANT_LABEL}（無須選擇，確認發放後前台將顯示此狀態）
                               </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                            ) : canSettleOverallSupplement ? (
+                              <div className="space-y-2.5">
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                  {(['🥇 1st', '🥈 2nd', '🥉 3rd'] as const).map((rankLabel, slotIdx) => (
+                                    <div key={rankLabel} className="space-y-1">
+                                      <label className="text-[10px] font-bold text-gray-400 block">{rankLabel}</label>
+                                      <select
+                                        disabled={isSubmitting}
+                                        value={overallSupplementPicks[slotIdx]}
+                                        onChange={(e) => updateOverallSupplementSlot(slotIdx as 0 | 1 | 2, e.target.value)}
+                                        className="w-full bg-gray-950 border border-emerald-500/50 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-[#00FFA3] disabled:opacity-60"
+                                      >
+                                        <option value="">-- 第 {slotIdx + 1} 名 --</option>
+                                        {YEAR_END_CUP_GROUPS.filter((g) => g.key !== "overall").map((subGroup) => (
+                                          <optgroup
+                                            key={subGroup.key}
+                                            label={subGroup.label}
+                                            className="bg-gray-950 text-amber-300"
+                                          >
+                                            {subGroup.contestants.map((name) => (
+                                              <option key={name} value={name} className="bg-gray-950 text-white">
+                                                {formatYearEndCupContestantLabel(name)}
+                                              </option>
+                                            ))}
+                                          </optgroup>
+                                        ))}
+                                      </select>
+                                    </div>
+                                  ))}
+                                </div>
+                                {isOverallSupplementReady && (
+                                  <div className="py-2 px-3 rounded-lg bg-emerald-500/10 border border-[#00FFA3]/30 text-[11px] font-bold text-[#00FFA3]">
+                                    本次預計補發 {overallSupplementPreview.winnerCount} 人 · 共{" "}
+                                    {overallSupplementPreview.totalPayout.toLocaleString()} $TEE（A/B/C 已發放不動）
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                {(['🥇 1st', '🥈 2nd', '🥉 3rd'] as const).map((rankLabel, slotIdx) => (
+                                  <div key={rankLabel} className="space-y-1">
+                                    <label className="text-[10px] font-bold text-gray-400 block">{rankLabel}</label>
+                                    <select
+                                      disabled
+                                      value={parsedSettledWinning?.overall?.[slotIdx] || ''}
+                                      className="w-full bg-gray-950 border border-gray-700 rounded-lg px-2 py-1.5 text-xs text-white opacity-60"
+                                    >
+                                      <option value="">-- 第 {slotIdx + 1} 名 --</option>
+                                      {YEAR_END_CUP_GROUPS.filter((g) => g.key !== "overall").map((subGroup) => (
+                                        <optgroup
+                                          key={subGroup.key}
+                                          label={subGroup.label}
+                                          className="bg-gray-950 text-amber-300"
+                                        >
+                                          {subGroup.contestants.map((name) => (
+                                            <option key={name} value={name} className="bg-gray-950 text-white">
+                                              {formatYearEndCupContestantLabel(name)}
+                                            </option>
+                                          ))}
+                                        </optgroup>
+                                      ))}
+                                    </select>
+                                  </div>
+                                ))}
+                              </div>
+                            )
+                          ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              {(['🥇 1st', '🥈 2nd', '🥉 3rd'] as const).map((rankLabel, slotIdx) => (
+                                <div key={rankLabel} className="space-y-1">
+                                  <label className="text-[10px] font-bold text-gray-400 block">{rankLabel}</label>
+                                  <select
+                                    disabled={isSettled}
+                                    value={yearEndCupResults[group.key][slotIdx]}
+                                    onChange={(e) => updateYearEndCupSlot(group.key, slotIdx as 0 | 1 | 2, e.target.value)}
+                                    className="w-full bg-gray-950 border border-gray-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400 disabled:opacity-60"
+                                  >
+                                    <option value="">-- 第 {slotIdx + 1} 名 --</option>
+                                    {group.contestants.map((name) => (
+                                      <option key={name} value={name}>
+                                        {formatYearEndCupContestantLabel(name)}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
 
-              {/* A / B / C 各組各選項猜中人數統計表（僅有猜中項目時顯示） */}
+              {/* 各組各選項猜中人數統計表（僅有猜中項目時顯示） */}
               {isYearEndCup && yearEndCupWinningBreakdown.length > 0 && (() => {
                 const totalWinningEntries = yearEndCupWinningBreakdown.reduce((acc, r) => acc + r.count, 0);
                 const totalWinningAmount = yearEndCupWinningBreakdown.reduce((acc, r) => acc + r.subtotal, 0);
+                const hasOverallRow = yearEndCupWinningBreakdown.some((r) => r.groupKey === 'overall');
                 return (
                   <div className="p-4 rounded-xl bg-gray-950/60 border border-emerald-500/30 space-y-3">
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-black text-emerald-300">
-                          A / B / C 各組各選項猜中人數
+                          {hasOverallRow
+                            ? 'A / B / C / 總預測 各組各選項猜中人數'
+                            : 'A / B / C 各組各選項猜中人數'}
                         </span>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-[#00FFA3] border border-[#00FFA3]/30">
-                          {isSettled ? '最終結算統計' : '即時試算'}
+                          {isSettled ? (canSettleOverallSupplement && isOverallSupplementReady ? '含總預測補發試算' : '最終結算統計') : '即時試算'}
                         </span>
                       </div>
                       <span className="text-[11px] font-mono text-gray-400">
@@ -805,7 +1027,12 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                           {yearEndCupWinningBreakdown.map((row) => (
                             <tr key={`${row.groupKey}-${row.betType}`} className="hover:bg-gray-800/30">
                               <td className="py-2 px-3 font-bold text-amber-200 whitespace-nowrap">
-                                {row.groupLabel}
+                                <span>{row.groupLabel}</span>
+                                {canSettleOverallSupplement && row.groupKey === 'overall' && (
+                                  <span className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-[#00FFA3] border border-[#00FFA3]/30">
+                                    待補發
+                                  </span>
+                                )}
                               </td>
                               <td className="py-2 px-3 text-white whitespace-nowrap">
                                 {row.betLabel}
@@ -1238,6 +1465,72 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                 className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 text-xs font-black hover:brightness-110 transition-all shadow-lg shadow-amber-950/40 cursor-pointer disabled:opacity-50"
               >
                 {isSubmitting ? "結算發放中..." : "確定公佈並發放"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 總預測事後補發確認 Modal */}
+      {showOverallConfirmModal && canSettleOverallSupplement && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="bg-gray-900 border border-[#00FFA3]/60 max-w-lg w-full rounded-2xl p-6 shadow-2xl shadow-emerald-950/30 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center gap-3 border-b border-gray-800 pb-4">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-[#00FFA3]/40 flex items-center justify-center text-[#00FFA3] shrink-0">
+                <Trophy className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-white">
+                  確認總預測結果並補發獎金
+                </h3>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  僅針對總預測中獎玩家補發，A／B／C 已發放紀錄完全不動
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3 bg-gray-950/70 p-4 rounded-xl border border-gray-800 text-xs">
+              <div className="flex justify-between items-center py-1 border-b border-gray-800/80 gap-2">
+                <span className="text-gray-400 shrink-0">總預測前三名結果：</span>
+                <span className="text-sm font-black text-amber-400 text-right">
+                  🥇 {overallSupplementPicks[0]} / 🥈 {overallSupplementPicks[1]} / 🥉 {overallSupplementPicks[2]}
+                </span>
+              </div>
+              <div className="flex justify-between items-center py-1 border-b border-gray-800/80">
+                <span className="text-gray-400">總預測中獎人數：</span>
+                <span className="text-sm font-black text-white">{overallSupplementPreview.winnerCount} 人</span>
+              </div>
+              <div className="flex justify-between items-center py-1">
+                <span className="text-gray-400">本次補發獎金額度：</span>
+                <span className="text-base font-black text-[#00FFA3]">
+                  {overallSupplementPreview.totalPayout.toLocaleString()} $TEE
+                </span>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-lg bg-amber-950/30 border border-amber-500/30 text-[11px] text-amber-200 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                注意：A、B、C 三組先前已發放的獎金與紀錄將完全維持不變，此補發操作僅能執行一次且不可撤回。
+              </span>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowOverallConfirmModal(false)}
+                disabled={isSubmitting}
+                className="px-4 py-2.5 rounded-xl border border-gray-700 text-gray-300 text-xs font-bold hover:bg-gray-800 transition-colors cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmOverallSupplement}
+                disabled={isSubmitting}
+                className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#00FFA3] to-emerald-400 text-slate-950 text-xs font-black hover:brightness-110 transition-all shadow-lg shadow-emerald-950/40 cursor-pointer disabled:opacity-50"
+              >
+                {isSubmitting ? "補發處理中..." : "確定補發總預測獎金"}
               </button>
             </div>
           </div>

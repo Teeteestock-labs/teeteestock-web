@@ -20,8 +20,12 @@ import {
   formatTriathlonTrifecta,
   evaluateTriathlonPayout,
   parseYearEndCupWinningResult,
+  parseYearEndCupOverallTop3,
+  parseYearEndCupUserPredictions,
+  evaluateYearEndCupGroupPayout,
   evaluateYearEndCupTotalPayout,
   formatYearEndCupChoiceSummary,
+  type YearEndCupWinningResult,
 } from '@/utils/eventDeadline';
 import { revalidatePath } from 'next/cache';
 import { patchSpecialEventSchemaIfNeeded } from '@/lib/specialEvent';
@@ -464,6 +468,136 @@ export async function toggleEventArchiveAction(eventId: string = HOLO_YEAR_END_C
     return {
       success: false,
       error: err.message || '更新歸檔狀態時發生錯誤。',
+    };
+  }
+}
+
+/**
+ * 補結算 [ホロ年末CUP2026] 預測之「總預測」組別（不動 A/B/C 已發放金額與紀錄）
+ */
+export async function settleYearEndCupOverallAction(
+  eventId: string,
+  overallTop3Raw: [string, string, string] | string
+) {
+  const cookieStore = await cookies();
+  const sessionToken = cookieStore.get(AUTH_COOKIE_NAME)?.value;
+  if (sessionToken !== getExpectedAuthToken()) {
+    return { success: false, error: '未授權的管理員操作。' };
+  }
+
+  if (eventId !== HOLO_YEAR_END_CUP_EVENT_ID) {
+    return { success: false, error: '此操作僅適用於 [ホロ年末CUP2026] 預測。' };
+  }
+
+  const overallTop3 = parseYearEndCupOverallTop3(overallTop3Raw);
+  if (!overallTop3) {
+    return { success: false, error: '請為總預測選出 3 位不重複的最終前三名。' };
+  }
+
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const existing = await tx.specialEvent.findUnique({
+        where: { id: eventId },
+      });
+
+      if (!existing || !existing.isSettled) {
+        throw new Error('請先完成 A、B、C 組結算。');
+      }
+
+      const existingWinning = parseYearEndCupWinningResult(existing.winningChoice);
+      if (!existingWinning || existingWinning.overall !== null) {
+        throw new Error('總預測已完成結算發放，無法重複補發。');
+      }
+
+      const updatedWinning: YearEndCupWinningResult = {
+        ...existingWinning,
+        overall: overallTop3,
+      };
+      const normalizedWinning = JSON.stringify(updatedWinning);
+
+      const allPredictions = await tx.eventPrediction.findMany({
+        where: { eventId },
+      });
+      const existingLogs = await tx.eventRewardLog.findMany({
+        where: { eventId },
+        select: { userId: true },
+      });
+
+      const winnerUserIds = new Set(existingLogs.map((l) => l.userId));
+      let overallWinnerCount = 0;
+      let overallPayout = 0;
+
+      for (const pred of allPredictions) {
+        const preds = parseYearEndCupUserPredictions(pred.choice);
+        const overallEval = evaluateYearEndCupGroupPayout('overall', preds.overall, overallTop3);
+        if (!overallEval.won || overallEval.amount <= 0) continue;
+
+        overallWinnerCount += 1;
+        overallPayout += overallEval.amount;
+        winnerUserIds.add(pred.userId);
+
+        await tx.userAccount.upsert({
+          where: { userId: pred.userId },
+          create: {
+            userId: pred.userId,
+            balance: 10000.0 + overallEval.amount,
+          },
+          update: {
+            balance: { increment: overallEval.amount },
+          },
+        });
+
+        await tx.eventRewardLog.upsert({
+          where: {
+            eventId_userId: {
+              eventId,
+              userId: pred.userId,
+            },
+          },
+          create: {
+            eventId,
+            userId: pred.userId,
+            amount: overallEval.amount,
+            choice: formatYearEndCupChoiceSummary(pred.choice),
+          },
+          update: {
+            amount: { increment: overallEval.amount },
+            choice: formatYearEndCupChoiceSummary(pred.choice),
+          },
+        });
+      }
+
+      const updatedEvent = await tx.specialEvent.update({
+        where: { id: eventId },
+        data: {
+          winningChoice: normalizedWinning,
+          totalPayout: (existing.totalPayout || 0) + overallPayout,
+          winnerCount: winnerUserIds.size,
+        },
+      });
+
+      return {
+        overallWinnerCount,
+        overallPayout,
+        totalWinnerCount: updatedEvent.winnerCount,
+        totalPayout: updatedEvent.totalPayout,
+        winningChoice: normalizedWinning,
+      };
+    });
+
+    revalidatePath('/events');
+    revalidatePath('/quantum-nexus-77/events');
+    revalidatePath('/');
+
+    return {
+      success: true,
+      data: result,
+    };
+  } catch (err: any) {
+    console.error('[Admin Settle YearEndCup Overall Error]:', err);
+    return {
+      success: false,
+      error: err.message || '補發總預測獎金時發生錯誤。',
     };
   }
 }
