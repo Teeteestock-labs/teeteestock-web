@@ -9,9 +9,12 @@ import {
   YUBI_SUMO_EVENT_ID,
   HOLO_TRIATHLON_EVENT_ID,
   HOLO_YEAR_END_CUP_EVENT_ID,
+  HOLO_NEW_YEAR_GAME_FEST_EVENT_ID,
   HOLO_TRIATHLON_TITLE,
   HOLO_YEAR_END_CUP_TITLE,
+  HOLO_NEW_YEAR_GAME_FEST_TITLE,
   HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE,
+  HOLO_NEW_YEAR_GAME_FEST_MAX_PRIZE,
   getValidChoicesForEvent,
   calculateDynamicEventPool,
   calculatePrizePerWinner,
@@ -25,12 +28,16 @@ import {
   evaluateYearEndCupGroupPayout,
   evaluateYearEndCupTotalPayout,
   formatYearEndCupChoiceSummary,
+  parseNewYearGameFestSelections,
+  evaluateNewYearGameFestPayout,
+  formatNewYearGameFestSummary,
   type YearEndCupWinningResult,
 } from '@/utils/eventDeadline';
 import { revalidatePath } from 'next/cache';
 import { patchSpecialEventSchemaIfNeeded } from '@/lib/specialEvent';
 
 function getDefaultEventTitle(eventId: string): string {
+  if (eventId === HOLO_NEW_YEAR_GAME_FEST_EVENT_ID) return HOLO_NEW_YEAR_GAME_FEST_TITLE;
   if (eventId === HOLO_YEAR_END_CUP_EVENT_ID) return HOLO_YEAR_END_CUP_TITLE;
   if (eventId === HOLO_TRIATHLON_EVENT_ID) return HOLO_TRIATHLON_TITLE;
   if (eventId === YUBI_SUMO_EVENT_ID) return 'ゆび相撲大会 預測';
@@ -41,7 +48,10 @@ function getDefaultEventTitle(eventId: string): string {
 /**
  * 管理員確認結果並發放獎金
  */
-export async function settleChampionAction(eventId: string = HOLO_YEAR_END_CUP_EVENT_ID, champion: string) {
+export async function settleChampionAction(
+  eventId: string = HOLO_NEW_YEAR_GAME_FEST_EVENT_ID,
+  champion: string
+) {
   // 1. 驗證管理員身份
   const cookieStore = await cookies();
   const sessionToken = cookieStore.get(AUTH_COOKIE_NAME)?.value;
@@ -49,12 +59,20 @@ export async function settleChampionAction(eventId: string = HOLO_YEAR_END_CUP_E
     return { success: false, error: '未授權的管理員操作。' };
   }
 
+  const isNewYearGameFest = eventId === HOLO_NEW_YEAR_GAME_FEST_EVENT_ID;
   const isYearEndCup = eventId === HOLO_YEAR_END_CUP_EVENT_ID;
   const isTriathlon = eventId === HOLO_TRIATHLON_EVENT_ID;
 
-  // 2. 驗證選項（年末盃四組 / 三連單 / 一般單選）
+  // 2. 驗證選項（新春遊戲祭 9 項 / 年末盃四組 / 三連單 / 一般單選）
   let normalizedChampion = '';
-  if (isYearEndCup) {
+  let parsedNewYearGameFestWinning: ReturnType<typeof parseNewYearGameFestSelections> = null;
+  if (isNewYearGameFest) {
+    parsedNewYearGameFestWinning = parseNewYearGameFestSelections(champion);
+    if (!parsedNewYearGameFestWinning) {
+      return { success: false, error: '請為全部 9 個項目選擇有效的結果（春／夏／秋／冬）。' };
+    }
+    normalizedChampion = JSON.stringify(parsedNewYearGameFestWinning);
+  } else if (isYearEndCup) {
     const parsedWinning = parseYearEndCupWinningResult(champion);
     if (!parsedWinning) {
       return { success: false, error: '請為 A組、B組、C組 各選出 3 位不重複的最終前三名。' };
@@ -87,6 +105,84 @@ export async function settleChampionAction(eventId: string = HOLO_YEAR_END_CUP_E
       }
 
       const defaultTitle = getDefaultEventTitle(eventId);
+
+      if (isNewYearGameFest && parsedNewYearGameFestWinning) {
+        const allPredictions = await tx.eventPrediction.findMany({
+          where: { eventId },
+        });
+
+        let winnerCount = 0;
+        let totalPayout = 0;
+
+        for (const pred of allPredictions) {
+          const evalRes = evaluateNewYearGameFestPayout(pred.choice, parsedNewYearGameFestWinning);
+          if (evalRes.amount <= 0) continue;
+
+          winnerCount += 1;
+          totalPayout += evalRes.amount;
+
+          await tx.userAccount.upsert({
+            where: { userId: pred.userId },
+            create: {
+              userId: pred.userId,
+              balance: 10000.0 + evalRes.amount,
+            },
+            update: {
+              balance: { increment: evalRes.amount },
+            },
+          });
+
+          await tx.eventRewardLog.upsert({
+            where: {
+              eventId_userId: {
+                eventId,
+                userId: pred.userId,
+              },
+            },
+            create: {
+              eventId,
+              userId: pred.userId,
+              amount: evalRes.amount,
+              choice: formatNewYearGameFestSummary(pred.choice),
+            },
+            update: {
+              amount: evalRes.amount,
+              choice: formatNewYearGameFestSummary(pred.choice),
+            },
+          });
+        }
+
+        const settledEvent = await tx.specialEvent.upsert({
+          where: { id: eventId },
+          create: {
+            id: eventId,
+            title: existing?.title || HOLO_NEW_YEAR_GAME_FEST_TITLE,
+            prize: HOLO_NEW_YEAR_GAME_FEST_MAX_PRIZE,
+            winningChoice: normalizedChampion,
+            isLocked: true,
+            isSettled: true,
+            settledAt: new Date(),
+            winnerCount,
+            totalPayout,
+          },
+          update: {
+            winningChoice: normalizedChampion,
+            prize: HOLO_NEW_YEAR_GAME_FEST_MAX_PRIZE,
+            isLocked: true,
+            isSettled: true,
+            settledAt: new Date(),
+            winnerCount,
+            totalPayout,
+          },
+        });
+
+        return {
+          winnerCount,
+          totalPayout,
+          winningChoice: normalizedChampion,
+          settledAt: settledEvent.settledAt,
+        };
+      }
 
       if (isYearEndCup) {
         const allPredictions = await tx.eventPrediction.findMany({
@@ -370,7 +466,7 @@ export async function settleChampionAction(eventId: string = HOLO_YEAR_END_CUP_E
 /**
  * 管理員手動開關企劃截止鎖定
  */
-export async function toggleEventLockAction(eventId: string = HOLO_YEAR_END_CUP_EVENT_ID, lock: boolean) {
+export async function toggleEventLockAction(eventId: string = HOLO_NEW_YEAR_GAME_FEST_EVENT_ID, lock: boolean) {
   // 1. 驗證管理員身份
   const cookieStore = await cookies();
   const sessionToken = cookieStore.get(AUTH_COOKIE_NAME)?.value;
@@ -424,7 +520,7 @@ export async function toggleEventLockAction(eventId: string = HOLO_YEAR_END_CUP_
 /**
  * 管理員切換特別企劃歸檔狀態
  */
-export async function toggleEventArchiveAction(eventId: string = HOLO_YEAR_END_CUP_EVENT_ID, archive: boolean) {
+export async function toggleEventArchiveAction(eventId: string = HOLO_NEW_YEAR_GAME_FEST_EVENT_ID, archive: boolean) {
   const cookieStore = await cookies();
   const sessionToken = cookieStore.get(AUTH_COOKIE_NAME)?.value;
   if (sessionToken !== getExpectedAuthToken()) {

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { useRouter } from "next/navigation";
 import TickerTape from "@/components/TickerTape";
 import BottomNav from "@/components/BottomNav";
 import {
@@ -11,9 +12,23 @@ import {
   Bookmark,
   ChevronDown,
   ExternalLink,
+  Timer,
+  CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import {
+  HOLO_NEW_YEAR_GAME_FEST_EVENT_ID,
+  HOLO_NEW_YEAR_GAME_FEST_TITLE,
+  HOLO_NEW_YEAR_GAME_FEST_DEADLINE_TEXT,
+  HOLO_NEW_YEAR_GAME_FEST_MAX_PRIZE,
+  NEW_YEAR_GAME_FEST_ITEMS,
+  NEW_YEAR_GAME_FEST_CHOICES,
+  NEW_YEAR_GAME_FEST_PRIZE_TABLE,
+  parseNewYearGameFestSelections,
+  type NewYearGameFestItemKey,
+  type NewYearGameFestPredictions,
+  type NewYearGameFestEvalResult,
   HOLO_YEAR_END_CUP_EVENT_ID,
   HOLO_YEAR_END_CUP_TITLE,
   HOLO_YEAR_END_CUP_LIVE_URL,
@@ -109,8 +124,53 @@ const PAST_SCHOOLS_RIGHT: PastSchoolItem[] = [
   { id: "kabesaki", name: "壁咲高校" },
 ];
 
+const PENDING_NEW_YEAR_GAME_FEST_KEY = "holo_new_year_game_fest_pending";
+
+function createEmptyNewYearGameFestDraft(): Record<NewYearGameFestItemKey, string> {
+  return {
+    game1: "",
+    game2: "",
+    game3: "",
+    game4: "",
+    game5: "",
+    game6: "",
+    game7: "",
+    game8: "",
+    champion: "",
+  };
+}
+
+interface ToastItem {
+  id: number;
+  type: "success" | "error";
+  message: string;
+}
+
 export default function EventsPage() {
   const { user } = useAuth();
+  const router = useRouter();
+  const toastIdRef = useRef<number>(1);
+  const [notifications, setNotifications] = useState<ToastItem[]>([]);
+
+  const pushNotification = useCallback((type: "success" | "error", message: string) => {
+    const id = toastIdRef.current++;
+    setNotifications((prev) => [...prev, { id, type, message }]);
+    window.setTimeout(() => {
+      setNotifications((prev) => prev.filter((item) => item.id !== id));
+    }, 4500);
+  }, []);
+
+  // ── 進行中企劃：ホロ新春ゲーム祭2027 ──
+  const [nygfDraft, setNygfDraft] = useState<Record<NewYearGameFestItemKey, string>>(
+    createEmptyNewYearGameFestDraft
+  );
+  const [nygfConfirmed, setNygfConfirmed] = useState<NewYearGameFestPredictions | null>(null);
+  const [nygfIsLocked, setNygfIsLocked] = useState<boolean>(false);
+  const [nygfIsSettled, setNygfIsSettled] = useState<boolean>(false);
+  const [nygfWinning, setNygfWinning] = useState<NewYearGameFestPredictions | null>(null);
+  const [nygfEval, setNygfEval] = useState<NewYearGameFestEvalResult | null>(null);
+  const [nygfIsSubmitting, setNygfIsSubmitting] = useState<boolean>(false);
+  const [nygfIsLoading, setNygfIsLoading] = useState<boolean>(true);
 
   // ── 歷屆企劃 1：[ホロ年末CUP2026] 預測 ──
   const [isYearEndCupBookmarkExpanded, setIsYearEndCupBookmarkExpanded] = useState<boolean>(false);
@@ -227,9 +287,64 @@ export default function EventsPage() {
     });
   };
 
-  // 載入歷屆企劃預測紀錄與結果
+  // 載入進行中與歷屆企劃預測紀錄與結果
   useEffect(() => {
     let isMounted = true;
+
+    // 0. 載入進行中企劃：ホロ新春ゲーム祭2027
+    setNygfIsLoading(true);
+    fetch(`/api/events/prediction?eventId=${HOLO_NEW_YEAR_GAME_FEST_EVENT_ID}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (!isMounted) return;
+        const locked = Boolean(data.isLocked);
+        const settled = Boolean(data.isSettled);
+        setNygfIsLocked(locked);
+        setNygfIsSettled(settled);
+
+        const winningParsed =
+          data.newYearGameFestWinning !== undefined
+            ? parseNewYearGameFestSelections(data.newYearGameFestWinning)
+            : settled
+            ? parseNewYearGameFestSelections(data.winningChoice)
+            : null;
+        setNygfWinning(winningParsed);
+        setNygfEval(data.newYearGameFestEval || null);
+
+        const confirmedParsed =
+          data.newYearGameFestPredictions !== undefined
+            ? parseNewYearGameFestSelections(data.newYearGameFestPredictions)
+            : parseNewYearGameFestSelections(data.choice);
+        setNygfConfirmed(confirmedParsed);
+
+        let restoredPending: NewYearGameFestPredictions | null = null;
+        try {
+          const pendingRaw = localStorage.getItem(PENDING_NEW_YEAR_GAME_FEST_KEY);
+          if (pendingRaw) {
+            restoredPending = parseNewYearGameFestSelections(pendingRaw);
+            if (!restoredPending || user?.id || locked || settled) {
+              localStorage.removeItem(PENDING_NEW_YEAR_GAME_FEST_KEY);
+            }
+          }
+        } catch {
+          // ignore storage errors
+        }
+
+        if (restoredPending && !locked && !settled) {
+          setNygfDraft({ ...restoredPending });
+          if (user?.id) {
+            pushNotification("success", "已還原您先前選擇的 9 項預測，請點擊下方按鈕完成鎖定。");
+          }
+        } else if (confirmedParsed) {
+          setNygfDraft({ ...confirmedParsed });
+        } else {
+          setNygfDraft(createEmptyNewYearGameFestDraft());
+        }
+      })
+      .catch((err) => console.error("Failed to load new year game fest prediction:", err))
+      .finally(() => {
+        if (isMounted) setNygfIsLoading(false);
+      });
 
     // 1. 載入歷屆企劃：[ホロ年末CUP2026] 預測
     fetch(`/api/events/prediction?eventId=${HOLO_YEAR_END_CUP_EVENT_ID}`)
@@ -316,7 +431,92 @@ export default function EventsPage() {
     return () => {
       isMounted = false;
     };
-  }, [user?.id]);
+  }, [user?.id, pushNotification]);
+
+  const nygfSelectedCount = NEW_YEAR_GAME_FEST_ITEMS.reduce(
+    (acc, item) => (nygfDraft[item.key] ? acc + 1 : acc),
+    0
+  );
+  const nygfAllSelected = nygfSelectedCount === NEW_YEAR_GAME_FEST_ITEMS.length;
+  const nygfHasUnsavedChanges =
+    nygfConfirmed === null
+      ? nygfSelectedCount > 0
+      : NEW_YEAR_GAME_FEST_ITEMS.some((item) => nygfDraft[item.key] !== nygfConfirmed[item.key]);
+  const nygfIsInteractionDisabled = nygfIsLocked || nygfIsSettled || nygfIsSubmitting;
+
+  const handleSelectNygfItem = (key: NewYearGameFestItemKey, value: string) => {
+    if (nygfIsInteractionDisabled) return;
+    setNygfDraft((prev) => ({
+      ...prev,
+      [key]: value,
+    }));
+  };
+
+  const handleLockNewYearGameFest = async () => {
+    if (nygfIsInteractionDisabled) return;
+
+    const validated = parseNewYearGameFestSelections(nygfDraft);
+    if (!validated) {
+      pushNotification("error", "請先完成全部 9 項預測（遊戲①～⑧與總冠軍）後再鎖定。");
+      return;
+    }
+
+    if (!user) {
+      try {
+        localStorage.setItem(PENDING_NEW_YEAR_GAME_FEST_KEY, JSON.stringify(validated));
+      } catch {
+        // ignore storage errors
+      }
+      router.push("/login?redirect=/events");
+      return;
+    }
+
+    const wasAlreadyLocked = Boolean(nygfConfirmed);
+    setNygfIsSubmitting(true);
+    try {
+      const res = await fetch("/api/events/prediction", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId: HOLO_NEW_YEAR_GAME_FEST_EVENT_ID,
+          selections: validated,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        if (res.status === 401) {
+          try {
+            localStorage.setItem(PENDING_NEW_YEAR_GAME_FEST_KEY, JSON.stringify(validated));
+          } catch {
+            // ignore storage errors
+          }
+          router.push("/login?redirect=/events");
+          return;
+        }
+        pushNotification("error", data.error || "鎖定預測失敗，請稍後再試。");
+        return;
+      }
+
+      const savedParsed = parseNewYearGameFestSelections(data.newYearGameFestPredictions) || validated;
+      setNygfConfirmed(savedParsed);
+      setNygfDraft({ ...savedParsed });
+      try {
+        localStorage.removeItem(PENDING_NEW_YEAR_GAME_FEST_KEY);
+      } catch {
+        // ignore storage errors
+      }
+      pushNotification(
+        "success",
+        wasAlreadyLocked
+          ? `✅ 已更新鎖定您的 ${HOLO_NEW_YEAR_GAME_FEST_TITLE} 全部 9 項預測！`
+          : `🔒 已鎖定您的 ${HOLO_NEW_YEAR_GAME_FEST_TITLE} 全部 9 項預測！`
+      );
+    } catch {
+      pushNotification("error", "網路異常，鎖定預測失敗，請稍後再試。");
+    } finally {
+      setNygfIsSubmitting(false);
+    }
+  };
 
   const yearEndCupJoinedCount = Object.keys(yearEndCupConfirmed).length;
 
@@ -336,47 +536,365 @@ export default function EventsPage() {
     <main className="min-h-screen bg-slate-950 text-white flex flex-col pb-24 font-mono select-none">
       <TickerTape />
 
+      {/* 浮動 Toast 通知 */}
+      {notifications.length > 0 && (
+        <div
+          className="fixed top-4 right-4 z-[9999] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"
+          aria-live="polite"
+        >
+          {notifications.map((toast) => (
+            <div
+              key={toast.id}
+              className={`pointer-events-auto px-4 py-3 rounded-xl border shadow-2xl backdrop-blur-md text-xs font-bold flex items-start gap-2.5 animate-in fade-in slide-in-from-top-2 duration-200 ${
+                toast.type === "success"
+                  ? "bg-emerald-950/95 border-[#00FFA3]/60 text-emerald-100"
+                  : "bg-red-950/95 border-red-500/60 text-red-100"
+              }`}
+            >
+              {toast.type === "success" ? (
+                <CheckCircle2 className="w-4 h-4 text-[#00FFA3] shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              )}
+              <span className="leading-relaxed">{toast.message}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="flex-1 flex flex-col items-center justify-start px-4 py-8 max-w-2xl mx-auto w-full">
         {/* 企劃主標題區 */}
         <div className="text-center mb-6 w-full">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#181a20] border border-[#2b2f36] text-[11px] text-[#00FFA3] font-bold mb-3 shadow-inner">
-            <Trophy className="w-3.5 h-3.5 text-amber-400" />
-            特別企劃 · SPECIAL EVENTS
-          </div>
+          {nygfIsSettled ? (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/50 text-[11px] text-amber-300 font-bold mb-3 shadow-inner">
+              <Trophy className="w-3.5 h-3.5 text-amber-400" />
+              🏆 賽事已圓滿結算
+            </div>
+          ) : nygfIsLocked ? (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-500/15 border border-red-500/50 text-[11px] text-red-300 font-bold mb-3 shadow-inner">
+              <Lock className="w-3.5 h-3.5 text-red-400" />
+              🔒 預測已截止
+            </div>
+          ) : (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#181a20] border border-[#00FFA3]/40 text-[11px] text-[#00FFA3] font-bold mb-3 shadow-inner">
+              <span className="w-2 h-2 rounded-full bg-[#00FFA3] animate-pulse" />
+              特別企劃 · 預測開放中
+            </div>
+          )}
 
-          <h1 className="text-xl sm:text-2xl font-black text-white tracking-wide mb-2">
-            社群特別企劃專區
+          <h1 className="text-2xl sm:text-3xl font-black text-white tracking-wide mb-2">
+            {HOLO_NEW_YEAR_GAME_FEST_TITLE}
           </h1>
 
           <p className="text-xs text-gray-400 leading-relaxed max-w-md mx-auto">
-            期間限定重大賽事預測活動，猜中領取高額 $TEE 榮譽獎金！
+            針對 8 項遊戲與總冠軍共 9 個項目選擇「春／夏／秋／冬」，依最終猜中項目數領取對應 $TEE 獎金，最高可獲{" "}
+            <span className="text-[#FFD700] font-bold tabular-nums">
+              {HOLO_NEW_YEAR_GAME_FEST_MAX_PRIZE.toLocaleString()} $TEE
+            </span>
+            。
           </p>
         </div>
 
-        {/* ── 當前狀態卡片：目前無進行中賽事 ── */}
-        <div className="w-full mb-8">
-          <div className="p-6 rounded-2xl bg-gradient-to-b from-[#141822] via-[#0f131a] to-[#0a0d12] border border-gray-800/90 shadow-xl backdrop-blur-md text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 mx-auto shadow-inner shadow-amber-950/40">
-              <Sparkles className="w-6 h-6 text-amber-300" />
+        {/* ── 進行中特別企劃：ホロ新春ゲーム祭2027 ── */}
+        <section className="w-full space-y-5 mb-10">
+          {/* 預測截止時間資訊卡 */}
+          <div className="p-4 rounded-2xl bg-gradient-to-r from-[#141822] via-[#101622] to-[#141822] border border-amber-500/30 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center shrink-0">
+                <Timer className="w-4 h-4 text-amber-300" />
+              </div>
+              <div className="space-y-0.5 text-left">
+                <div className="text-xs font-black text-amber-200">
+                  預測時間至 {HOLO_NEW_YEAR_GAME_FEST_DEADLINE_TEXT} 截止
+                </div>
+                <p className="text-[11px] text-gray-400 leading-relaxed">
+                  請完成全部 9 項預測後點擊統一鎖定按鈕；截止前可隨時修改並重新鎖定。
+                </p>
+              </div>
             </div>
+            <span className="self-start sm:self-center shrink-0 px-2.5 py-1 rounded-full bg-gray-900/90 border border-gray-700 text-[10px] font-bold text-gray-300">
+              春／夏／秋／冬
+            </span>
+          </div>
 
-            <div className="space-y-1">
-              <h2 className="text-base sm:text-lg font-black text-white">
-                目前尚無進行中的特別企劃
-              </h2>
-              <p className="text-xs text-gray-400 leading-relaxed max-w-md mx-auto">
-                近期賽事企劃已圓滿落幕，下方可查閱歷屆企劃預測紀錄與結果，敬請期待下一期精彩賽事企劃！
-              </p>
+          {/* 結算結果橫幅 */}
+          {nygfIsSettled && (
+            <div
+              className={`p-4 sm:p-5 rounded-2xl border shadow-xl text-center space-y-1.5 ${
+                nygfEval && nygfEval.amount > 0
+                  ? "bg-gradient-to-r from-amber-950/60 via-emerald-950/50 to-amber-950/60 border-[#00FFA3]/60"
+                  : "bg-gray-900/70 border-gray-700/80"
+              }`}
+            >
+              {nygfEval && nygfEval.amount > 0 ? (
+                <>
+                  <div className="text-sm sm:text-base font-black text-[#00FFA3]">
+                    🎉 恭喜！共猜中 {nygfEval.hitCount} 項，獲得{" "}
+                    <span className="text-[#FFD700] tabular-nums">
+                      {nygfEval.amount.toLocaleString()} $TEE
+                    </span>
+                    ！
+                  </div>
+                  <p className="text-xs text-gray-300">
+                    獎金已自動發放至您的帳戶餘額，並記載於個人資產的企劃獎金紀錄。
+                  </p>
+                </>
+              ) : nygfConfirmed ? (
+                <>
+                  <div className="text-sm font-black text-amber-200">
+                    本屆企劃已結算，您共猜中 {nygfEval?.hitCount ?? 0} 項
+                  </div>
+                  <p className="text-xs text-gray-400">
+                    感謝您的熱情參與，下方已標示各項目官方結果。
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="text-sm font-black text-amber-200">
+                    🏆 本屆企劃已圓滿結算
+                  </div>
+                  <p className="text-xs text-gray-400">
+                    官方最終結果已標示於下方各預測項目中。
+                  </p>
+                </>
+              )}
             </div>
+          )}
 
-            <div className="pt-2">
-              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gray-800/60 border border-gray-700/60 text-[11px] font-bold text-gray-400">
-                <span className="w-2 h-2 rounded-full bg-gray-500" />
-                賽事籌備中 · 敬請期待
-              </span>
+          {/* 獎金列表（位於預測選單正上方） */}
+          <div className="rounded-2xl bg-[#0e121a] border border-gray-800/90 shadow-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-gray-800 bg-gray-900/60 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Coins className="w-4 h-4 text-[#FFD700]" />
+                <h2 className="text-xs sm:text-sm font-black text-white">獎金列表</h2>
+              </div>
+              <span className="text-[11px] text-gray-400">依最終猜中項目數發放</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <caption className="sr-only">ホロ新春ゲーム祭2027 猜中項目數獎金列表</caption>
+                <thead className="bg-gray-900/40 text-gray-400 border-b border-gray-800/80">
+                  <tr>
+                    <th scope="col" className="py-2.5 px-4 text-left font-bold whitespace-nowrap">
+                      猜中項目數
+                    </th>
+                    <th scope="col" className="py-2.5 px-4 text-right font-bold whitespace-nowrap">
+                      可獲得獎金
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-800/60">
+                  {NEW_YEAR_GAME_FEST_PRIZE_TABLE.map((prize, hits) => {
+                    const isUserMatchedTier =
+                      nygfIsSettled && Boolean(nygfConfirmed) && nygfEval?.hitCount === hits;
+                    return (
+                      <tr
+                        key={hits}
+                        className={
+                          isUserMatchedTier
+                            ? "bg-[#00FFA3]/15 text-white"
+                            : "hover:bg-gray-800/30 transition-colors"
+                        }
+                      >
+                        <th
+                          scope="row"
+                          className={`py-2 px-4 text-left font-bold whitespace-nowrap ${
+                            isUserMatchedTier ? "text-[#00FFA3]" : "text-gray-200"
+                          }`}
+                        >
+                          <span>{hits} 項</span>
+                          {isUserMatchedTier && (
+                            <span className="ml-2 px-1.5 py-0.5 rounded text-[10px] font-black bg-[#00FFA3]/20 border border-[#00FFA3]/50 text-[#00FFA3]">
+                              您的成績
+                            </span>
+                          )}
+                        </th>
+                        <td
+                          className={`py-2 px-4 text-right font-bold tabular-nums whitespace-nowrap ${
+                            hits === 9
+                              ? "text-[#FFD700]"
+                              : hits === 0
+                              ? "text-gray-500"
+                              : isUserMatchedTier
+                              ? "text-[#00FFA3]"
+                              : "text-amber-200"
+                          }`}
+                        >
+                          {prize.toLocaleString()} $TEE
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           </div>
-        </div>
+
+          {/* 9 項預測選單區 */}
+          <div className="rounded-2xl bg-gradient-to-b from-[#141822] via-[#0f131a] to-[#0a0d12] border border-gray-800/90 shadow-xl overflow-hidden">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-gray-800 bg-gray-900/60 flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <Trophy className="w-4 h-4 text-amber-400" />
+                <h2 className="text-xs sm:text-sm font-black text-white">預測項目（共 9 項）</h2>
+              </div>
+              <div className="flex items-center gap-2">
+                {nygfConfirmed && !nygfHasUnsavedChanges ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#00FFA3]/15 text-[#00FFA3] border border-[#00FFA3]/40 flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3" />
+                    已鎖定
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-gray-800 text-gray-300 border border-gray-700 tabular-nums">
+                    已選 {nygfSelectedCount} / 9 項
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-3">
+              {nygfIsLoading ? (
+                <div className="py-10 text-center text-xs text-gray-400">載入企劃資料中...</div>
+              ) : (
+                <>
+                  <div className="space-y-2.5">
+                    {NEW_YEAR_GAME_FEST_ITEMS.map((item) => {
+                      const isChampion = item.key === "champion";
+                      const currentVal = nygfDraft[item.key];
+                      const winningSeason = nygfIsSettled && nygfWinning ? nygfWinning[item.key] : null;
+                      const isHit =
+                        nygfIsSettled && Boolean(nygfConfirmed) && nygfEval?.itemResults[item.key] === true;
+
+                      return (
+                        <div
+                          key={item.key}
+                          className={`p-3 sm:px-4 sm:py-3 rounded-xl border transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                            isHit
+                              ? "bg-emerald-950/25 border-[#00FFA3]/50"
+                              : isChampion
+                              ? "bg-amber-950/20 border-amber-500/45"
+                              : "bg-[#0c1017] border-gray-800/90 hover:border-gray-700"
+                          }`}
+                        >
+                          <div className="flex flex-col gap-1 min-w-0">
+                            <label
+                              htmlFor={`nygf-select-${item.key}`}
+                              className={`text-xs sm:text-sm font-bold flex items-center gap-2 ${
+                                isChampion ? "text-amber-300" : "text-white"
+                              }`}
+                            >
+                              {isChampion && <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                              <span className="truncate">{item.label}</span>
+                            </label>
+                            {nygfIsSettled && winningSeason && (
+                              <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                                <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-200 font-bold">
+                                  結果：{winningSeason}
+                                </span>
+                                {nygfConfirmed && (
+                                  <span
+                                    className={`px-2 py-0.5 rounded font-bold border ${
+                                      isHit
+                                        ? "bg-[#00FFA3]/15 border-[#00FFA3]/50 text-[#00FFA3]"
+                                        : "bg-gray-800/80 border-gray-700 text-gray-400"
+                                    }`}
+                                  >
+                                    {isHit ? "✅ 猜中" : "未猜中"}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="shrink-0 sm:w-36 w-full">
+                            <select
+                              id={`nygf-select-${item.key}`}
+                              value={currentVal}
+                              disabled={nygfIsInteractionDisabled}
+                              onChange={(e) => handleSelectNygfItem(item.key, e.target.value)}
+                              className={`w-full rounded-lg px-3 py-2 text-xs sm:text-sm font-bold border bg-gray-950 focus:outline-none transition-colors disabled:opacity-65 disabled:cursor-not-allowed ${
+                                currentVal
+                                  ? isChampion
+                                    ? "border-amber-400/70 text-amber-200 focus:border-amber-300"
+                                    : "border-[#00FFA3]/60 text-[#00FFA3] focus:border-[#00FFA3]"
+                                  : "border-gray-700 text-gray-400 focus:border-gray-500"
+                              }`}
+                            >
+                              <option value="">請選擇</option>
+                              {NEW_YEAR_GAME_FEST_CHOICES.map((season) => (
+                                <option key={season} value={season} className="bg-gray-950 text-white">
+                                  {season}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* 統一鎖定按鈕 */}
+                  <div className="pt-3">
+                    {nygfIsSettled ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="w-full py-3.5 px-4 rounded-xl bg-gray-800/80 border border-gray-700 text-gray-400 text-xs sm:text-sm font-black cursor-not-allowed flex items-center justify-center gap-2"
+                      >
+                        <Trophy className="w-4 h-4 text-amber-400" />
+                        <span>本企劃已結算</span>
+                      </button>
+                    ) : nygfIsLocked ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="w-full py-3.5 px-4 rounded-xl bg-red-950/40 border border-red-500/40 text-red-300 text-xs sm:text-sm font-black cursor-not-allowed flex items-center justify-center gap-2"
+                      >
+                        <Lock className="w-4 h-4 text-red-400" />
+                        <span>預測已截止（{HOLO_NEW_YEAR_GAME_FEST_DEADLINE_TEXT}）</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleLockNewYearGameFest}
+                        disabled={!nygfAllSelected || nygfIsSubmitting}
+                        className={`w-full py-3.5 px-4 rounded-xl text-xs sm:text-sm font-black transition-all flex items-center justify-center gap-2 shadow-lg ${
+                          !nygfAllSelected || nygfIsSubmitting
+                            ? "bg-gray-800 border border-gray-700 text-gray-500 cursor-not-allowed"
+                            : nygfConfirmed && !nygfHasUnsavedChanges
+                            ? "bg-emerald-950/70 border border-[#00FFA3]/60 text-[#00FFA3] hover:bg-emerald-900/60 cursor-pointer"
+                            : "bg-gradient-to-r from-[#00FFA3] to-emerald-400 text-slate-950 hover:brightness-110 active:scale-[0.99] cursor-pointer shadow-emerald-950/40"
+                        }`}
+                      >
+                        {nygfIsSubmitting ? (
+                          <span>鎖定送出中...</span>
+                        ) : !nygfAllSelected ? (
+                          <span>
+                            請完成全部 9 項選擇後鎖定（尚餘 {9 - nygfSelectedCount} 項）
+                          </span>
+                        ) : nygfConfirmed && !nygfHasUnsavedChanges ? (
+                          <>
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>已鎖定全部 9 項預測（{HOLO_NEW_YEAR_GAME_FEST_DEADLINE_TEXT} 截止）</span>
+                          </>
+                        ) : nygfConfirmed ? (
+                          <>
+                            <Lock className="w-4 h-4" />
+                            <span>更新鎖定全部 9 項預測（{HOLO_NEW_YEAR_GAME_FEST_DEADLINE_TEXT} 截止）</span>
+                          </>
+                        ) : (
+                          <>
+                            <Lock className="w-4 h-4" />
+                            <span>確認鎖定全部 9 項預測（{HOLO_NEW_YEAR_GAME_FEST_DEADLINE_TEXT} 截止）</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </section>
 
         {/* ── 歷屆企劃回顧區：以書籤折疊方式保存 ── */}
         <section className="w-full space-y-4">

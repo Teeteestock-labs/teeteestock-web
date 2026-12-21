@@ -3,17 +3,57 @@ export const JUMP_KING_EVENT_ID = 'jump_king_holorace';
 export const YUBI_SUMO_EVENT_ID = 'yubi_sumo_tournament';
 export const HOLO_TRIATHLON_EVENT_ID = 'holo_triathlon_2026';
 export const HOLO_YEAR_END_CUP_EVENT_ID = 'holo_year_end_cup_2026';
+export const HOLO_NEW_YEAR_GAME_FEST_EVENT_ID = 'holo_new_year_game_fest_2027';
 
 export const HOLO_TRIATHLON_TITLE = 'ホロドリトライアスロン 三連單';
 export const HOLO_YEAR_END_CUP_TITLE = '[ホロ年末CUP2026] 預測';
+export const HOLO_NEW_YEAR_GAME_FEST_TITLE = 'ホロ新春ゲーム祭2027';
 
 export const JUMP_KING_LIVE_URL = 'https://www.youtube.com/watch?v=b6mcVgI0JjY';
 export const YUBI_SUMO_LIVE_URL: string | null = null; // 官方直播連結公布後更新
 export const HOLO_TRIATHLON_LIVE_URL: string | null = null;
 export const HOLO_YEAR_END_CUP_LIVE_URL: string | null = null;
+export const HOLO_NEW_YEAR_GAME_FEST_LIVE_URL: string | null = null;
 export const HOLO_YEAR_END_CUP_DEADLINE_TEXT = '12/18 00:00 UTC+8';
+export const HOLO_NEW_YEAR_GAME_FEST_DEADLINE_TEXT = '2027/1/7 00:00:00 UTC+8';
 export const HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE = 1000000;
+export const HOLO_NEW_YEAR_GAME_FEST_MAX_PRIZE = 100000;
 export const YEAR_END_CUP_OVERALL_VACANT_LABEL = '因比賽中止從缺';
+
+export const NEW_YEAR_GAME_FEST_CHOICES = ['春', '夏', '秋', '冬'] as const;
+export type NewYearGameFestChoice = (typeof NEW_YEAR_GAME_FEST_CHOICES)[number];
+
+export const NEW_YEAR_GAME_FEST_ITEMS = [
+  { key: 'game1', label: 'ゲーム①：ホロドリ(リズム)', shortLabel: '①' },
+  { key: 'game2', label: 'ゲーム②：ホロドリ(ポカジャン)', shortLabel: '②' },
+  { key: 'game3', label: 'ゲーム③：めちゃカメレオン', shortLabel: '③' },
+  { key: 'game4', label: 'ゲーム④：規約同意', shortLabel: '④' },
+  { key: 'game5', label: 'ゲーム⑤：BOMBANANA', shortLabel: '⑤' },
+  { key: 'game6', label: 'ゲーム⑥：楽曲以心伝心ゲーム', shortLabel: '⑥' },
+  { key: 'game7', label: 'ゲーム⑦：全員参加FallGuys', shortLabel: '⑦' },
+  { key: 'game8', label: 'ゲーム⑧：いつものパズル2000p', shortLabel: '⑧' },
+  { key: 'champion', label: '總冠軍', shortLabel: '總冠軍' },
+] as const;
+
+export type NewYearGameFestItemKey = (typeof NEW_YEAR_GAME_FEST_ITEMS)[number]['key'];
+export type NewYearGameFestPredictions = Record<NewYearGameFestItemKey, NewYearGameFestChoice>;
+
+export const NEW_YEAR_GAME_FEST_PRIZE_TABLE = [
+  0, 1000, 2000, 3000, 4000, 8000, 12500, 25000, 50000, 100000,
+] as const;
+
+export interface NewYearGameFestEvalResult {
+  hitCount: number;
+  amount: number;
+  itemResults: Record<NewYearGameFestItemKey, boolean>;
+}
+
+export interface NewYearGameFestTierStat {
+  hitCount: number;
+  count: number;
+  unitPrize: number;
+  subtotal: number;
+}
 
 export interface TriathlonContestant {
   id: string;
@@ -735,9 +775,136 @@ export function formatYearEndCupWinningSummary(winningRaw: string | null | undef
 }
 
 /**
+ * 依猜中項目數取得 ホロ新春ゲーム祭2027 對應固定獎金
+ */
+export function getNewYearGameFestPrize(hitCount: number): number {
+  if (!Number.isInteger(hitCount) || hitCount < 0 || hitCount >= NEW_YEAR_GAME_FEST_PRIZE_TABLE.length) {
+    return 0;
+  }
+  return NEW_YEAR_GAME_FEST_PRIZE_TABLE[hitCount];
+}
+
+/**
+ * 解析並嚴格驗證 ホロ新春ゲーム祭2027 的 9 項季節預測／結果（必須全部 9 項皆為 春／夏／秋／冬）
+ */
+export function parseNewYearGameFestSelections(raw: unknown): NewYearGameFestPredictions | null {
+  let obj: unknown = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      obj = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+
+  const record = obj as Record<string, unknown>;
+  const result = {} as NewYearGameFestPredictions;
+  for (const item of NEW_YEAR_GAME_FEST_ITEMS) {
+    const value = record[item.key];
+    if (
+      typeof value !== 'string' ||
+      !(NEW_YEAR_GAME_FEST_CHOICES as readonly string[]).includes(value)
+    ) {
+      return null;
+    }
+    result[item.key] = value as NewYearGameFestChoice;
+  }
+  return result;
+}
+
+/**
+ * 評估 ホロ新春ゲーム祭2027 單一玩家的猜中項目數、各項目結果與對應獎金
+ */
+export function evaluateNewYearGameFestPayout(
+  predictionRaw: unknown,
+  winningRaw: unknown
+): NewYearGameFestEvalResult {
+  const emptyResults = {} as Record<NewYearGameFestItemKey, boolean>;
+  for (const item of NEW_YEAR_GAME_FEST_ITEMS) {
+    emptyResults[item.key] = false;
+  }
+
+  const pred = parseNewYearGameFestSelections(predictionRaw);
+  const win = parseNewYearGameFestSelections(winningRaw);
+  if (!pred || !win) {
+    return { hitCount: 0, amount: 0, itemResults: emptyResults };
+  }
+
+  let hitCount = 0;
+  for (const item of NEW_YEAR_GAME_FEST_ITEMS) {
+    const matched = pred[item.key] === win[item.key];
+    emptyResults[item.key] = matched;
+    if (matched) hitCount += 1;
+  }
+
+  return {
+    hitCount,
+    amount: getNewYearGameFestPrize(hitCount),
+    itemResults: emptyResults,
+  };
+}
+
+/**
+ * 計算 ホロ新春ゲーム祭2027 各猜中項目數（1～9 項）的中獎人數與金額小計（僅回傳人數 > 0 的項目）
+ */
+export function computeNewYearGameFestBreakdown(
+  predictionRaws: readonly string[],
+  winningRaw: unknown
+): NewYearGameFestTierStat[] {
+  const win = parseNewYearGameFestSelections(winningRaw);
+  if (!win) return [];
+
+  const tierCounts = new Array<number>(NEW_YEAR_GAME_FEST_ITEMS.length + 1).fill(0);
+  for (const raw of predictionRaws) {
+    const evalRes = evaluateNewYearGameFestPayout(raw, win);
+    if (evalRes.hitCount >= 1 && evalRes.hitCount <= NEW_YEAR_GAME_FEST_ITEMS.length) {
+      tierCounts[evalRes.hitCount] += 1;
+    }
+  }
+
+  const rows: NewYearGameFestTierStat[] = [];
+  for (let hitCount = 1; hitCount <= NEW_YEAR_GAME_FEST_ITEMS.length; hitCount++) {
+    const count = tierCounts[hitCount];
+    if (count > 0) {
+      const unitPrize = getNewYearGameFestPrize(hitCount);
+      rows.push({
+        hitCount,
+        count,
+        unitPrize,
+        subtotal: count * unitPrize,
+      });
+    }
+  }
+  return rows;
+}
+
+/**
+ * 格式化 ホロ新春ゲーム祭2027 的 9 項預測或結果為可讀精簡摘要
+ */
+export function formatNewYearGameFestSummary(raw: unknown): string {
+  const parsed = parseNewYearGameFestSelections(raw);
+  if (!parsed) {
+    return typeof raw === 'string' ? raw : '';
+  }
+  return NEW_YEAR_GAME_FEST_ITEMS.map((item) =>
+    item.key === 'champion'
+      ? `${item.shortLabel}:${parsed[item.key]}`
+      : `${item.shortLabel}${parsed[item.key]}`
+  ).join(' ');
+}
+
+/**
  * 取得指定特別企劃的合法選項清單
  */
-export function getValidChoicesForEvent(eventId: string = HOLO_YEAR_END_CUP_EVENT_ID): readonly string[] {
+export function getValidChoicesForEvent(
+  eventId: string = HOLO_NEW_YEAR_GAME_FEST_EVENT_ID
+): readonly string[] {
+  if (eventId === HOLO_NEW_YEAR_GAME_FEST_EVENT_ID) {
+    return NEW_YEAR_GAME_FEST_CHOICES;
+  }
   if (eventId === HOLO_YEAR_END_CUP_EVENT_ID) {
     return YEAR_END_CUP_GROUPS.map((g) => g.label);
   }

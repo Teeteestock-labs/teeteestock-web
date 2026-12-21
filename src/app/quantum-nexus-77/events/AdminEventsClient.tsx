@@ -11,7 +11,16 @@ import {
 import {
   HOLO_TRIATHLON_EVENT_ID,
   HOLO_YEAR_END_CUP_EVENT_ID,
+  HOLO_NEW_YEAR_GAME_FEST_EVENT_ID,
   HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE,
+  HOLO_NEW_YEAR_GAME_FEST_MAX_PRIZE,
+  NEW_YEAR_GAME_FEST_ITEMS,
+  NEW_YEAR_GAME_FEST_CHOICES,
+  type NewYearGameFestItemKey,
+  parseNewYearGameFestSelections,
+  evaluateNewYearGameFestPayout,
+  computeNewYearGameFestBreakdown,
+  formatNewYearGameFestSummary,
   TRIATHLON_CONTESTANTS,
   YEAR_END_CUP_GROUPS,
   YEAR_END_CUP_OVERALL_VACANT_LABEL,
@@ -67,8 +76,19 @@ interface AdminEventCardProps {
 
 export function AdminEventCard({ initialData }: AdminEventCardProps) {
   const [data, setData] = useState<EventData>(initialData);
+  const isNewYearGameFest = data.id === HOLO_NEW_YEAR_GAME_FEST_EVENT_ID;
   const isYearEndCup = data.id === HOLO_YEAR_END_CUP_EVENT_ID;
   const isTriathlon = data.id === HOLO_TRIATHLON_EVENT_ID;
+  const [newYearGameFestResults, setNewYearGameFestResults] = useState<Record<NewYearGameFestItemKey, string>>(
+    () => {
+      const parsed = parseNewYearGameFestSelections(data.winningChoice);
+      const init = {} as Record<NewYearGameFestItemKey, string>;
+      for (const item of NEW_YEAR_GAME_FEST_ITEMS) {
+        init[item.key] = parsed ? parsed[item.key] : '';
+      }
+      return init;
+    }
+  );
   const [yearEndCupResults, setYearEndCupResults] = useState<Record<YearEndCupGroupKey, [string, string, string]>>(
     () => {
       const parsed = parseYearEndCupWinningResult(data.winningChoice);
@@ -117,6 +137,19 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
     }
     next[slotIdx] = value;
     setOverallSupplementPicks(next);
+  };
+
+  const updateNewYearGameFestItem = (itemKey: NewYearGameFestItemKey, value: string) => {
+    if (isSettled) return;
+    const next: Record<NewYearGameFestItemKey, string> = {
+      ...newYearGameFestResults,
+      [itemKey]: value,
+    };
+    setNewYearGameFestResults(next);
+    const allValid = NEW_YEAR_GAME_FEST_ITEMS.every(
+      (item) => (NEW_YEAR_GAME_FEST_CHOICES as readonly string[]).includes(next[item.key])
+    );
+    setSelectedChampion(allValid ? JSON.stringify(next) : null);
   };
 
   const updateYearEndCupSlot = (groupKey: YearEndCupGroupKey, slotIdx: 0 | 1 | 2, value: string) => {
@@ -276,13 +309,21 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
         settledAt: result.settledAt ? new Date(result.settledAt).toISOString() : new Date().toISOString(),
         winnerCount: result.winnerCount,
         totalPayout: result.totalPayout,
-        prize: isYearEndCup ? HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE : isTriathlon ? 15000 : payoutPerWinner,
+        prize: isNewYearGameFest
+          ? HOLO_NEW_YEAR_GAME_FEST_MAX_PRIZE
+          : isYearEndCup
+          ? HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE
+          : isTriathlon
+          ? 15000
+          : payoutPerWinner,
       }));
 
       setShowConfirmModal(false);
       setNotification({
         type: 'success',
-        message: isYearEndCup
+        message: isNewYearGameFest
+          ? `🏆 結算成功！ホロ新春ゲーム祭2027 結果【${formatNewYearGameFestSummary(result.winningChoice)}】已公佈，共 ${result.winnerCount} 位玩家中獎（總發放額 ${result.totalPayout.toLocaleString()} $TEE）！`
+          : isYearEndCup
           ? `🏆 結算成功！[ホロ年末CUP2026] 結果已公佈，共 ${result.winnerCount} 位玩家中獎（總發放額 ${result.totalPayout.toLocaleString()} $TEE）！`
           : isTriathlon
           ? `🏆 結算成功！最終結果【${result.winningChoice}】已公佈，共 ${result.winnerCount} 位玩家中獎（總發放額 ${result.totalPayout.toLocaleString()} $TEE）！`
@@ -422,7 +463,20 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
     };
   })();
 
-  const estimatedWinners = isYearEndCup
+  const newYearGameFestBreakdown = (() => {
+    if (!isNewYearGameFest) return [];
+    const list = data.allPredictionChoices || data.recentPredictions.map((p) => p.choice);
+    const winningTarget = isSettled ? data.winningChoice : selectedChampion;
+    return computeNewYearGameFestBreakdown(list, winningTarget);
+  })();
+  const newYearGameFestPreview = {
+    winnerCount: newYearGameFestBreakdown.reduce((acc, r) => acc + r.count, 0),
+    totalPayout: newYearGameFestBreakdown.reduce((acc, r) => acc + r.subtotal, 0),
+  };
+
+  const estimatedWinners = isNewYearGameFest
+    ? newYearGameFestPreview.winnerCount
+    : isYearEndCup
     ? yearEndCupPreview.winnerCount
     : isTriathlon
     ? triathlonBreakdown.winnerCount
@@ -436,12 +490,16 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
     : isDynamic
     ? (estimatedWinners > 0 ? Math.floor((currentTotalPool / estimatedWinners) / 10) * 10 : 0)
     : data.prize;
-  const estimatedPayout = isYearEndCup
+  const estimatedPayout = isNewYearGameFest
+    ? newYearGameFestPreview.totalPayout
+    : isYearEndCup
     ? yearEndCupPreview.totalPayout
     : isTriathlon
     ? triathlonBreakdown.totalPayout
     : estimatedWinners * estimatedPrizePerWinner;
-  const formattedWinningDisplay = isYearEndCup
+  const formattedWinningDisplay = isNewYearGameFest
+    ? formatNewYearGameFestSummary(data.winningChoice)
+    : isYearEndCup
     ? formatYearEndCupWinningSummary(data.winningChoice)
     : data.winningChoice || '';
 
@@ -534,7 +592,11 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
               <div className="flex items-center gap-2.5 text-xs text-gray-400 font-mono flex-wrap">
                 <span className="text-gray-500">ID: {data.id}</span>
                 <span className="text-gray-700">•</span>
-                {isYearEndCup ? (
+                {isNewYearGameFest ? (
+                  <span className="text-amber-200">
+                    最高獎勵 {HOLO_NEW_YEAR_GAME_FEST_MAX_PRIZE.toLocaleString()} $TEE（依猜中項目數階梯發放）
+                  </span>
+                ) : isYearEndCup ? (
                   <span className="text-amber-200">
                     四組獨立固定獎勵（最高單組 {HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE.toLocaleString()} $TEE）
                   </span>
@@ -698,12 +760,14 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
               {/* 卡片 2: 獎金池資訊 */}
               <div className="bg-gray-900/50 border border-gray-800 p-5 rounded-2xl flex flex-col justify-between">
                 <span className="text-xs text-gray-500 font-bold uppercase tracking-wider">
-                  {isYearEndCup ? "單組最高獎勵" : isTriathlon ? "階級固定獎金" : isDynamic ? "當前總獎金池" : "單人獲獎獎金"}
+                  {isNewYearGameFest ? "最高獎勵" : isYearEndCup ? "單組最高獎勵" : isTriathlon ? "階級固定獎金" : isDynamic ? "當前總獎金池" : "單人獲獎獎金"}
                 </span>
                 <div className="flex items-center gap-2 mt-2">
                   <Coins className="w-5 h-5 text-amber-400" />
                   <span className="text-2xl font-black text-[#FFD700]">
-                    {isYearEndCup
+                    {isNewYearGameFest
+                      ? HOLO_NEW_YEAR_GAME_FEST_MAX_PRIZE.toLocaleString()
+                      : isYearEndCup
                       ? HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE.toLocaleString()
                       : isTriathlon
                       ? "15,000"
@@ -714,7 +778,9 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                   <span className="text-xs text-gray-400 font-bold">$TEE</span>
                 </div>
                 <span className="text-[11px] text-gray-500 mt-2">
-                  {isYearEndCup
+                  {isNewYearGameFest
+                    ? "依猜中項目數 1～9 項固定發放"
+                    : isYearEndCup
                     ? "依各組與玩法固定獎金累加全額發放"
                     : isTriathlon
                     ? "順序全中15,000 / 全中錯序7,500 / 第一名2,500"
@@ -753,10 +819,14 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                   ) : selectedChampion ? (
                     <div className="flex flex-col">
                       <span className="text-sm font-black text-[#00FFA3] truncate">
-                        {isYearEndCup ? formatYearEndCupWinningSummary(selectedChampion) : selectedChampion}
+                        {isNewYearGameFest
+                          ? formatNewYearGameFestSummary(selectedChampion)
+                          : isYearEndCup
+                          ? formatYearEndCupWinningSummary(selectedChampion)
+                          : selectedChampion}
                       </span>
                       <span className="text-xs text-gray-400 mt-1">
-                        {isYearEndCup || isTriathlon
+                        {isNewYearGameFest || isYearEndCup || isTriathlon
                           ? `預估 ${estimatedPayout.toLocaleString()} $TEE (共 ${estimatedWinners} 人中獎)`
                           : isDynamic
                           ? `每人約 ${estimatedPrizePerWinner.toLocaleString()} $TEE (共 ${estimatedWinners} 人 · 總 ${estimatedPayout.toLocaleString()} $TEE)`
@@ -765,7 +835,9 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                     </div>
                   ) : (
                     <span className="text-xs text-gray-500">
-                      {isYearEndCup
+                      {isNewYearGameFest
+                        ? "請指定全部 9 個項目結果試算"
+                        : isYearEndCup
                         ? "請指定 A / B / C 三組前三名試算"
                         : isTriathlon
                         ? "請指定 1st / 2nd / 3rd 試算"
@@ -832,6 +904,130 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                   </button>
                 ) : null}
               </div>
+
+              {/* ホロ新春ゲーム祭2027：9 項季節結果統一結算面板 */}
+              {isNewYearGameFest && (
+                <div className="p-4 rounded-xl bg-gray-950/60 border border-amber-500/30 space-y-4">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <span className="text-xs font-black text-amber-300">
+                      {isSettled
+                        ? "全部 9 個項目已完成結算與獎金發放。"
+                        : "指定 8 項遊戲與總冠軍的最終結果（春／夏／秋／冬），選滿 9 項即可試算並發放獎金"}
+                    </span>
+                    {!isSettled && Object.values(newYearGameFestResults).some(Boolean) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cleared = {} as Record<NewYearGameFestItemKey, string>;
+                          for (const item of NEW_YEAR_GAME_FEST_ITEMS) {
+                            cleared[item.key] = '';
+                          }
+                          setNewYearGameFestResults(cleared);
+                          setSelectedChampion(null);
+                        }}
+                        className="text-[11px] text-gray-400 hover:text-white underline cursor-pointer"
+                      >
+                        全部清空
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {NEW_YEAR_GAME_FEST_ITEMS.map((item) => (
+                      <div
+                        key={item.key}
+                        className={`p-3 rounded-xl bg-gray-900/80 border space-y-1.5 ${
+                          item.key === 'champion' ? 'border-amber-500/40' : 'border-gray-800'
+                        }`}
+                      >
+                        <label
+                          htmlFor={`admin-nygf-${item.key}`}
+                          className={`text-xs font-black block ${
+                            item.key === 'champion' ? 'text-amber-300' : 'text-white'
+                          }`}
+                        >
+                          {item.key === 'champion' ? '🏆 總冠軍' : item.label}
+                        </label>
+                        <select
+                          id={`admin-nygf-${item.key}`}
+                          disabled={isSettled}
+                          value={newYearGameFestResults[item.key]}
+                          onChange={(e) => updateNewYearGameFestItem(item.key, e.target.value)}
+                          className="w-full bg-gray-950 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400 disabled:opacity-60"
+                        >
+                          <option value="">-- 請選擇 --</option>
+                          {NEW_YEAR_GAME_FEST_CHOICES.map((season) => (
+                            <option key={season} value={season}>
+                              {season}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* ホロ新春ゲーム祭2027：猜中項目數中獎人數統計表（僅有人數 > 0 之級距顯示） */}
+              {isNewYearGameFest && newYearGameFestBreakdown.length > 0 && (
+                <div className="p-4 rounded-xl bg-gray-950/60 border border-emerald-500/30 space-y-3">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-black text-emerald-300">
+                        各猜中項目數中獎統計
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-[#00FFA3] border border-[#00FFA3]/30">
+                        {isSettled ? '最終結算統計' : '即時試算'}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-mono text-gray-400">
+                      共 {newYearGameFestPreview.winnerCount} 人中獎
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs font-mono border-collapse">
+                      <thead className="bg-gray-900/80 text-gray-400 border-b border-gray-800">
+                        <tr>
+                          <th scope="col" className="py-2 px-3 text-left whitespace-nowrap">猜中項目數</th>
+                          <th scope="col" className="py-2 px-3 text-right whitespace-nowrap">猜中人數</th>
+                          <th scope="col" className="py-2 px-3 text-right whitespace-nowrap">單人獎金</th>
+                          <th scope="col" className="py-2 px-3 text-right whitespace-nowrap">小計發放</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-800/60">
+                        {newYearGameFestBreakdown.map((row) => (
+                          <tr key={row.hitCount} className="hover:bg-gray-800/30">
+                            <td className="py-2 px-3 font-bold text-amber-200 whitespace-nowrap">
+                              {row.hitCount} 項
+                            </td>
+                            <td className="py-2 px-3 text-right font-bold text-[#00FFA3] tabular-nums whitespace-nowrap">
+                              {row.count} 人
+                            </td>
+                            <td className="py-2 px-3 text-right text-gray-300 tabular-nums whitespace-nowrap">
+                              {row.unitPrize.toLocaleString()} $TEE
+                            </td>
+                            <td className="py-2 px-3 text-right font-bold text-[#FFD700] tabular-nums whitespace-nowrap">
+                              {row.subtotal.toLocaleString()} $TEE
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot className="bg-gray-900/60 border-t border-gray-700/80 font-bold">
+                        <tr>
+                          <td className="py-2 px-3 text-left text-gray-300">合計</td>
+                          <td className="py-2 px-3 text-right text-[#00FFA3] tabular-nums whitespace-nowrap">
+                            {newYearGameFestPreview.winnerCount} 人
+                          </td>
+                          <td className="py-2 px-3" />
+                          <td className="py-2 px-3 text-right text-[#FFD700] tabular-nums whitespace-nowrap">
+                            {newYearGameFestPreview.totalPayout.toLocaleString()} $TEE
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               {/* [ホロ年末CUP2026] A / B / C 三組前三名統一結算面板（含總預測事後補結算） */}
               {isYearEndCup && (
@@ -1120,12 +1316,12 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {data.options.map((option, idx) => {
                   const triathlonRankIdx = isTriathlon ? triathlonPicks.indexOf(option.name) : -1;
-                  const isWinner = isYearEndCup
+                  const isWinner = isNewYearGameFest || isYearEndCup
                     ? false
                     : isTriathlon
                     ? isSettled && (parseTriathlonTrifecta(data.winningChoice)?.includes(option.name) ?? false)
                     : isSettled && data.winningChoice === option.name;
-                  const isSelected = isYearEndCup
+                  const isSelected = isNewYearGameFest || isYearEndCup
                     ? false
                     : isTriathlon
                     ? triathlonRankIdx !== -1
@@ -1141,7 +1337,7 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                     <div
                       key={option.name}
                       onClick={() => {
-                        if (!isSettled && !isYearEndCup) {
+                        if (!isSettled && !isYearEndCup && !isNewYearGameFest) {
                           if (isTriathlon) {
                             handleTriathlonCardClick(option.name);
                           } else {
@@ -1154,7 +1350,7 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                           ? "bg-amber-950/30 border-amber-500 shadow-[0_0_20px_rgba(245,158,11,0.25)] ring-1 ring-amber-500"
                           : isSelected
                           ? "bg-emerald-950/20 border-[#00FFA3] shadow-[0_0_15px_rgba(0,255,163,0.2)] cursor-pointer"
-                          : isSettled || isYearEndCup
+                          : isSettled || isYearEndCup || isNewYearGameFest
                           ? "bg-[#0b0e14] border-gray-800/80 cursor-default"
                           : "bg-[#10141d] border-gray-800 hover:border-gray-600 hover:bg-[#141a26] cursor-pointer"
                       }`}
@@ -1184,7 +1380,7 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                           )}
                         </div>
 
-                        {!isSettled && !isYearEndCup && (
+                        {!isSettled && !isYearEndCup && !isNewYearGameFest && (
                           <div>
                             {isSelected ? (
                               <CheckCircle2 className="w-5 h-5 text-[#00FFA3]" />
@@ -1199,7 +1395,13 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                       <div className="space-y-1.5">
                         <div className="flex justify-between text-xs font-mono">
                           <span className="text-gray-400">
-                            {isYearEndCup ? `已鎖定 ${option.count} 人` : isTriathlon ? `入選前三 ${option.count} 次` : `${option.count} 票`}
+                            {isNewYearGameFest
+                              ? `總冠軍票數：${option.count} 票`
+                              : isYearEndCup
+                              ? `已鎖定 ${option.count} 人`
+                              : isTriathlon
+                              ? `入選前三 ${option.count} 次`
+                              : `${option.count} 票`}
                           </span>
                           <span className="text-gray-300 font-bold">{option.percentage}%</span>
                         </div>
@@ -1219,7 +1421,7 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                       </div>
 
                       {/* 發放獎金試算 */}
-                      {!isTriathlon && !isYearEndCup && (
+                      {!isTriathlon && !isYearEndCup && !isNewYearGameFest && (
                         <div className="mt-3 pt-3 border-t border-gray-800/60 flex items-center justify-between text-[11px] text-gray-400 font-mono">
                           <span>{isSpecialOption ? "若開出全員每人獲得：" : isDynamic ? "若中每人均分：" : "若獲勝總發放："}</span>
                           <span className="text-amber-300 font-bold">
@@ -1246,7 +1448,7 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                         本企劃已於 {data.settledAt ? new Date(data.settledAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' }) : ''} 圓滿結算！
                       </p>
                       <p className="text-xs text-gray-400 mt-0.5">
-                        {isYearEndCup || isTriathlon
+                        {isNewYearGameFest || isYearEndCup || isTriathlon
                           ? `本屆結果為【${formattedWinningDisplay}】，共 ${data.winnerCount} 名玩家中獎，總發放額 ${data.totalPayout.toLocaleString()} $TEE。`
                           : `本屆結果為【${data.winningChoice}】，共 ${data.winnerCount} 名預測正確者每人獲得 ${data.prize.toLocaleString()} $TEE（總額 ${data.totalPayout.toLocaleString()} $TEE）。`}
                       </p>
@@ -1284,6 +1486,10 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                     </thead>
                     <tbody className="divide-y divide-gray-800/60">
                       {data.recentPredictions.map((pred, i) => {
+                        const nygfRes =
+                          isNewYearGameFest && isSettled && data.winningChoice
+                            ? evaluateNewYearGameFestPayout(pred.choice, data.winningChoice)
+                            : null;
                         const yearEndRes =
                           isYearEndCup && isSettled && data.winningChoice
                             ? evaluateYearEndCupTotalPayout(pred.choice, data.winningChoice)
@@ -1292,12 +1498,16 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                           isTriathlon && isSettled && data.winningChoice
                             ? evaluateTriathlonPayout(pred.choice, data.winningChoice)
                             : null;
-                        const isWinner = isYearEndCup
+                        const isWinner = isNewYearGameFest
+                          ? Boolean(nygfRes && nygfRes.amount > 0)
+                          : isYearEndCup
                           ? Boolean(yearEndRes && yearEndRes.totalAmount > 0)
                           : isTriathlon
                           ? Boolean(triathlonRes && triathlonRes.amount > 0)
                           : isSettled && pred.choice === data.winningChoice;
-                        const formattedChoice = isYearEndCup
+                        const formattedChoice = isNewYearGameFest
+                          ? formatNewYearGameFestSummary(pred.choice)
+                          : isYearEndCup
                           ? formatYearEndCupChoiceSummary(pred.choice)
                           : pred.choice;
 
@@ -1313,7 +1523,9 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                               {isSettled ? (
                                 isWinner ? (
                                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                                    {isYearEndCup && yearEndRes
+                                    {isNewYearGameFest && nygfRes
+                                      ? `猜中 ${nygfRes.hitCount} 項 (+${nygfRes.amount.toLocaleString()} $TEE)`
+                                      : isYearEndCup && yearEndRes
                                       ? `中獎 +${yearEndRes.totalAmount.toLocaleString()} $TEE（中 ${yearEndRes.wonGroupCount} 組）`
                                       : isTriathlon && triathlonRes
                                       ? `${triathlonRes.label}（獲 ${triathlonRes.amount.toLocaleString()} $TEE）`
@@ -1366,13 +1578,28 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
             <div className="space-y-3 bg-gray-950/70 p-4 rounded-xl border border-gray-800 text-xs">
               <div className="flex justify-between items-center py-1 border-b border-gray-800/80 gap-2">
                 <span className="text-gray-400 shrink-0">
-                  {isYearEndCup ? "最終結算結果：" : isTriathlon ? "前三名結果：" : "優勝結果選項："}
+                  {isNewYearGameFest ? "9 項最終結果：" : isYearEndCup ? "最終結算結果：" : isTriathlon ? "前三名結果：" : "優勝結果選項："}
                 </span>
                 <span className="text-sm font-black text-amber-400 text-right">
-                  【{isYearEndCup ? formatYearEndCupWinningSummary(selectedChampion) : selectedChampion}】
+                  【{isNewYearGameFest ? formatNewYearGameFestSummary(selectedChampion) : isYearEndCup ? formatYearEndCupWinningSummary(selectedChampion) : selectedChampion}】
                 </span>
               </div>
-              {isYearEndCup ? (
+              {isNewYearGameFest ? (
+                <>
+                  {newYearGameFestBreakdown.map((row) => (
+                    <div key={row.hitCount} className="flex justify-between items-center py-1 border-b border-gray-800/80">
+                      <span className="text-gray-400">
+                        猜中 {row.hitCount} 項 ({row.unitPrize.toLocaleString()} $TEE)：
+                      </span>
+                      <span className="font-bold text-amber-300">{row.count} 人</span>
+                    </div>
+                  ))}
+                  <div className="flex justify-between items-center py-1 border-b border-gray-800/80">
+                    <span className="text-gray-400">總中獎玩家數：</span>
+                    <span className="text-sm font-black text-white">{estimatedWinners} 人</span>
+                  </div>
+                </>
+              ) : isYearEndCup ? (
                 <>
                   {YEAR_END_CUP_GROUPS.map((g) => {
                     const isOverallVacant =

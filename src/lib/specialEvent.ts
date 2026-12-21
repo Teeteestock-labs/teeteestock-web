@@ -8,6 +8,9 @@ import {
   HOLO_YEAR_END_CUP_EVENT_ID,
   HOLO_YEAR_END_CUP_TITLE,
   HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE,
+  HOLO_NEW_YEAR_GAME_FEST_EVENT_ID,
+  HOLO_NEW_YEAR_GAME_FEST_TITLE,
+  HOLO_NEW_YEAR_GAME_FEST_MAX_PRIZE,
 } from '@/utils/eventDeadline';
 
 let isSchemaPatched = false;
@@ -29,9 +32,9 @@ export async function patchSpecialEventSchemaIfNeeded() {
 }
 
 /**
- * 取得特別企劃資料，並針對 [ホロ年末CUP2026] 預測 與歷屆企劃自動同步結束折疊與鎖定
+ * 取得特別企劃資料，並針對已結束之歷屆企劃自動同步結束折疊與鎖定
  */
-export async function getOrSyncSpecialEvent(eventId: string = HOLO_YEAR_END_CUP_EVENT_ID) {
+export async function getOrSyncSpecialEvent(eventId: string = HOLO_NEW_YEAR_GAME_FEST_EVENT_ID) {
   await patchSpecialEventSchemaIfNeeded();
 
   let specialEvent: any = null;
@@ -43,13 +46,16 @@ export async function getOrSyncSpecialEvent(eventId: string = HOLO_YEAR_END_CUP_
     console.warn('[SpecialEvent] findUnique failed:', err);
   }
 
+  const isNewYearGameFest = eventId === HOLO_NEW_YEAR_GAME_FEST_EVENT_ID;
   const isYearEndCup = eventId === HOLO_YEAR_END_CUP_EVENT_ID;
   const isTriathlon = eventId === HOLO_TRIATHLON_EVENT_ID;
   const isYubiSumo = eventId === YUBI_SUMO_EVENT_ID;
   const isJumpKing = eventId === JUMP_KING_EVENT_ID;
 
   let defaultTitle = '特別企劃';
-  if (isYearEndCup) {
+  if (isNewYearGameFest) {
+    defaultTitle = HOLO_NEW_YEAR_GAME_FEST_TITLE;
+  } else if (isYearEndCup) {
     defaultTitle = HOLO_YEAR_END_CUP_TITLE;
   } else if (isTriathlon) {
     defaultTitle = HOLO_TRIATHLON_TITLE;
@@ -61,16 +67,18 @@ export async function getOrSyncSpecialEvent(eventId: string = HOLO_YEAR_END_CUP_
     defaultTitle = 'ホロライブ甲子園2026 冠軍預測';
   }
 
-  const defaultPrize = isYearEndCup
+  const defaultPrize = isNewYearGameFest
+    ? HOLO_NEW_YEAR_GAME_FEST_MAX_PRIZE
+    : isYearEndCup
     ? HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE
     : isTriathlon
     ? 15000.0
     : isYubiSumo || isJumpKing
     ? 5000.0
     : 500.0;
-  // [ホロ年末CUP2026] 預測與歷屆企劃皆已結束歸檔並鎖定
-  const defaultLocked = true;
-  const defaultArchived = true;
+  // ホロ新春ゲーム祭2027 預設開放；其餘歷屆企劃皆已結束歸檔並鎖定
+  const defaultLocked = isNewYearGameFest ? false : true;
+  const defaultArchived = isNewYearGameFest ? false : true;
 
   // 1. 若資料庫尚無此企劃紀錄，自動初始化
   if (!specialEvent) {

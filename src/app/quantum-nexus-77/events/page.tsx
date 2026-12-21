@@ -10,11 +10,15 @@ import {
   YUBI_SUMO_EVENT_ID,
   HOLO_TRIATHLON_EVENT_ID,
   HOLO_YEAR_END_CUP_EVENT_ID,
+  HOLO_NEW_YEAR_GAME_FEST_EVENT_ID,
   JUMP_KING_LIVE_URL,
   YUBI_SUMO_LIVE_URL,
   HOLO_TRIATHLON_LIVE_URL,
   HOLO_YEAR_END_CUP_LIVE_URL,
+  HOLO_NEW_YEAR_GAME_FEST_LIVE_URL,
   HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE,
+  HOLO_NEW_YEAR_GAME_FEST_MAX_PRIZE,
+  NEW_YEAR_GAME_FEST_CHOICES,
   JUMP_KING_CHOICES,
   YUBI_SUMO_CHOICES,
   TRIATHLON_CONTESTANT_NAMES,
@@ -23,6 +27,7 @@ import {
   calculateDynamicEventPool,
   parseTriathlonTrifecta,
   parseYearEndCupUserPredictions,
+  parseNewYearGameFestSelections,
 } from '@/utils/eventDeadline';
 import { getOrSyncSpecialEvent } from '@/lib/specialEvent';
 import AdminEventsClient, { type EventData } from './AdminEventsClient';
@@ -48,10 +53,16 @@ async function loadEventData(
   for (const choice of choices) {
     countsMap.set(choice, 0);
   }
+  const isNewYearGameFest = eventId === HOLO_NEW_YEAR_GAME_FEST_EVENT_ID;
   const isYearEndCup = eventId === HOLO_YEAR_END_CUP_EVENT_ID;
   const isTriathlon = eventId === HOLO_TRIATHLON_EVENT_ID;
   for (const p of allPredictions) {
-    if (isYearEndCup) {
+    if (isNewYearGameFest) {
+      const parsed = parseNewYearGameFestSelections(p.choice);
+      if (parsed) {
+        countsMap.set(parsed.champion, (countsMap.get(parsed.champion) || 0) + 1);
+      }
+    } else if (isYearEndCup) {
       const parsed = parseYearEndCupUserPredictions(p.choice);
       for (const group of YEAR_END_CUP_GROUPS) {
         if (parsed[group.key]) {
@@ -86,7 +97,9 @@ async function loadEventData(
     createdAt: p.createdAt.toISOString(),
   }));
 
-  const totalPool = isYearEndCup
+  const totalPool = isNewYearGameFest
+    ? HOLO_NEW_YEAR_GAME_FEST_MAX_PRIZE
+    : isYearEndCup
     ? HOLO_YEAR_END_CUP_MAX_SINGLE_PRIZE
     : isTriathlon
     ? 15000
@@ -112,7 +125,7 @@ async function loadEventData(
     totalPredictions,
     options,
     recentPredictions,
-    ...(isTriathlon || isYearEndCup
+    ...(isNewYearGameFest || isTriathlon || isYearEndCup
       ? { allPredictionChoices: allPredictions.map((p) => p.choice) }
       : {}),
   };
@@ -126,6 +139,14 @@ export default async function AdminEventsPage() {
   if (!isAuthenticated) {
     return <AdminLoginForm />;
   }
+
+  // 0. 取得 ホロ新春ゲーム祭2027（當前進行中企劃）
+  const newYearGameFestData = await loadEventData(
+    HOLO_NEW_YEAR_GAME_FEST_EVENT_ID,
+    NEW_YEAR_GAME_FEST_CHOICES,
+    false,
+    HOLO_NEW_YEAR_GAME_FEST_LIVE_URL
+  );
 
   // 1. 取得 [ホロ年末CUP2026] 預測（歷屆企劃）
   const yearEndCupData = await loadEventData(
@@ -203,13 +224,13 @@ export default async function AdminEventsPage() {
               特別企劃管理中樞
             </h1>
             <p className="text-xs text-gray-400 mt-1 font-mono">
-              社群重大賽事預測 · [ホロ年末CUP2026] 預測 &amp; 歷屆企劃派彩管理
+              社群重大賽事預測 · ホロ新春ゲーム祭2027 &amp; 歷屆企劃派彩管理
             </p>
           </div>
         </header>
 
         {/* Client Interface */}
-        <AdminEventsClient events={[yearEndCupData, triathlonData, yubiSumoData, jumpKingData, holoKoushienData]} />
+        <AdminEventsClient events={[newYearGameFestData, yearEndCupData, triathlonData, yubiSumoData, jumpKingData, holoKoushienData]} />
       </div>
     </div>
   );
