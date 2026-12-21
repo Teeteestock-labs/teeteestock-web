@@ -830,7 +830,7 @@ export default function EventsPage() {
                               }`}
                             >
                               {isChampion && <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
-                              <span className="truncate">{item.label}</span>
+                              <span className="leading-snug break-words">{item.label}</span>
                             </label>
                             {nygfIsSettled && winningSeason && (
                               <div className="flex items-center gap-2 flex-wrap text-[11px]">

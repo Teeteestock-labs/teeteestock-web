@@ -24,14 +24,14 @@ export const NEW_YEAR_GAME_FEST_CHOICES = ['春', '夏', '秋', '冬'] as const;
 export type NewYearGameFestChoice = (typeof NEW_YEAR_GAME_FEST_CHOICES)[number];
 
 export const NEW_YEAR_GAME_FEST_ITEMS = [
-  { key: 'game1', label: 'ゲーム①：ホロドリ(リズム)', shortLabel: '①' },
-  { key: 'game2', label: 'ゲーム②：ホロドリ(ポカジャン)', shortLabel: '②' },
-  { key: 'game3', label: 'ゲーム③：めちゃカメレオン', shortLabel: '③' },
-  { key: 'game4', label: 'ゲーム④：規約同意', shortLabel: '④' },
-  { key: 'game5', label: 'ゲーム⑤：BOMBANANA', shortLabel: '⑤' },
-  { key: 'game6', label: 'ゲーム⑥：楽曲以心伝心ゲーム', shortLabel: '⑥' },
-  { key: 'game7', label: 'ゲーム⑦：全員参加FallGuys', shortLabel: '⑦' },
-  { key: 'game8', label: 'ゲーム⑧：いつものパズル2000p', shortLabel: '⑧' },
+  { key: 'game1', label: '①：ホロライブドリームス リズムゲーム', shortLabel: '①' },
+  { key: 'game2', label: '②：ホロライブドリームス ポカジャン!', shortLabel: '②' },
+  { key: 'game3', label: '③：めっちゃカメレオン', shortLabel: '③' },
+  { key: 'game4', label: '④：利用規約に同意したい', shortLabel: '④' },
+  { key: 'game5', label: '⑤：BOMBANANA!', shortLabel: '⑤' },
+  { key: 'game6', label: '⑥：ホロライブ楽曲以心伝心ゲーム', shortLabel: '⑥' },
+  { key: 'game7', label: '⑦：Fall Guys', shortLabel: '⑦' },
+  { key: 'game8', label: '⑧：Puzzle Together', shortLabel: '⑧' },
   { key: 'champion', label: '總冠軍', shortLabel: '總冠軍' },
 ] as const;
 
