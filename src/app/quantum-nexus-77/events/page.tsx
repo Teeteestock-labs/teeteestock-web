@@ -127,7 +127,7 @@ export default async function AdminEventsPage() {
     return <AdminLoginForm />;
   }
 
-  // 1. 取得 [ホロ年末CUP2026] 預測（當前進行中特別企劃）
+  // 1. 取得 [ホロ年末CUP2026] 預測（歷屆企劃）
   const yearEndCupData = await loadEventData(
     HOLO_YEAR_END_CUP_EVENT_ID,
     YEAR_END_CUP_GROUPS.map((g) => g.label),

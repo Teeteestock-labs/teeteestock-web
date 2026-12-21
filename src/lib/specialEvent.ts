@@ -29,7 +29,7 @@ export async function patchSpecialEventSchemaIfNeeded() {
 }
 
 /**
- * 取得特別企劃資料，並針對歷屆企劃自動同步結束折疊與鎖定，針對 [ホロ年末CUP2026] 預測 初始化開放中狀態
+ * 取得特別企劃資料，並針對 [ホロ年末CUP2026] 預測 與歷屆企劃自動同步結束折疊與鎖定
  */
 export async function getOrSyncSpecialEvent(eventId: string = HOLO_YEAR_END_CUP_EVENT_ID) {
   await patchSpecialEventSchemaIfNeeded();
@@ -68,9 +68,9 @@ export async function getOrSyncSpecialEvent(eventId: string = HOLO_YEAR_END_CUP_
     : isYubiSumo || isJumpKing
     ? 5000.0
     : 500.0;
-  // [ホロ年末CUP2026] 預測為進行中企劃（開放預測），歷屆企劃皆已結束歸檔並鎖定
-  const defaultLocked = isYearEndCup ? false : true;
-  const defaultArchived = isYearEndCup ? false : true;
+  // [ホロ年末CUP2026] 預測與歷屆企劃皆已結束歸檔並鎖定
+  const defaultLocked = true;
+  const defaultArchived = true;
 
   // 1. 若資料庫尚無此企劃紀錄，自動初始化
   if (!specialEvent) {
@@ -104,7 +104,8 @@ export async function getOrSyncSpecialEvent(eventId: string = HOLO_YEAR_END_CUP_
       (specialEvent.id === HOLO_KOUSHIEN_EVENT_ID ||
         specialEvent.id === JUMP_KING_EVENT_ID ||
         specialEvent.id === YUBI_SUMO_EVENT_ID ||
-        specialEvent.id === HOLO_TRIATHLON_EVENT_ID)) ||
+        specialEvent.id === HOLO_TRIATHLON_EVENT_ID ||
+        specialEvent.id === HOLO_YEAR_END_CUP_EVENT_ID)) ||
     (isYubiSumo && specialEvent.title !== defaultTitle)
   ) {
     // 2. 若線上既有資料庫活動尚未標記為結束，或 ゆび相撲大会 名稱尚未更新，自動同步為已結束(折疊)、鎖定與新名稱
