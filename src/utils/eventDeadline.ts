@@ -38,6 +38,77 @@ export const NEW_YEAR_GAME_FEST_ITEMS = [
 export type NewYearGameFestItemKey = (typeof NEW_YEAR_GAME_FEST_ITEMS)[number]['key'];
 export type NewYearGameFestPredictions = Record<NewYearGameFestItemKey, NewYearGameFestChoice>;
 
+export const NEW_YEAR_GAME_FEST_LINEUP: Record<
+  NewYearGameFestItemKey,
+  Record<NewYearGameFestChoice, readonly string[]>
+> = {
+  game1: {
+    春: ['セシリア・イマーグリーン', '音乃瀬奏'],
+    夏: ['ベスティア・ゼータ', 'ときのそら'],
+    秋: ['鷹嶺ルイ', '桃鈴ねね'],
+    冬: ['ラオーラ・パンテーラ', 'アイラニ・イオフィフティーン'],
+  },
+  game2: {
+    春: ['常闇トワ', '尾丸ポルカ'],
+    夏: ['角巻わため', '雪花ラミィ'],
+    秋: ['兎田ぺこら', '小鳥遊キアラ'],
+    冬: ['大神ミオ', '儒烏風亭らでん'],
+  },
+  game3: {
+    春: ['クレイジー・オリー', 'セシリア・イマーグリーン'],
+    夏: ['白上フブキ', 'ムーナ・ホシノヴァ'],
+    秋: ['白銀ノエル', 'オーロ・クロニー'],
+    冬: ['風真いろは', '綺々羅々ヴィヴィ'],
+  },
+  game4: {
+    春: ['猫又おかゆ', '博衣こより'],
+    夏: ['星街すいせい', '森カリオペ'],
+    秋: ['ジジ・ムリン', '百灯キョーコ'],
+    冬: ['AZKi', 'カエラ・コヴァルスキア'],
+  },
+  game5: {
+    春: ['アユンダ・リス', 'フワワ・アビスガード', '宙科そぴあ'],
+    夏: ['一伊那尓栖', '轟はじめ', 'エリザベス・ローズ・ブラッドフレイム'],
+    秋: ['ロボ子さん', 'アーニャ・メルフィッサ', 'こぼ・かなえる'],
+    冬: ['ハコス・ベールズ', 'シオリ・ノヴェラ', '輪堂千速'],
+  },
+  game6: {
+    春: ['さくらみこ', 'ラプラス・ダークネス', '古石ビジュー', '響咲リオナ'],
+    夏: ['白上フブキ', '夏色まつり', '一条莉々華', '熱千めら'],
+    秋: ['百鬼あやめ', 'パヴォリア・レイネ', 'ジジ・ムリン', '水宮枢'],
+    冬: ['大空スバル', '不知火フレア', '輪堂千速', '鈴鳴つづり'],
+  },
+  game7: {
+    春: ['全員参戦'],
+    夏: ['全員参戦'],
+    秋: ['全員参戦'],
+    冬: ['全員参戦'],
+  },
+  game8: {
+    春: ['全員参戦'],
+    夏: ['全員参戦'],
+    秋: ['全員参戦'],
+    冬: ['全員参戦'],
+  },
+  champion: {
+    春: [],
+    夏: [],
+    秋: [],
+    冬: [],
+  },
+};
+
+export function formatNewYearGameFestOptionLabel(
+  itemKey: NewYearGameFestItemKey,
+  season: NewYearGameFestChoice
+): string {
+  const members = NEW_YEAR_GAME_FEST_LINEUP[itemKey]?.[season];
+  if (members && members.length > 0) {
+    return `${season}（${members.join('/')}）`;
+  }
+  return season;
+}
+
 export const NEW_YEAR_GAME_FEST_PRIZE_TABLE = [
   0, 1000, 2000, 3000, 4000, 8000, 12500, 25000, 50000, 100000,
 ] as const;

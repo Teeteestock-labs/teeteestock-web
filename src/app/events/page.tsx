@@ -28,6 +28,7 @@ import {
   NEW_YEAR_GAME_FEST_ITEMS,
   NEW_YEAR_GAME_FEST_CHOICES,
   NEW_YEAR_GAME_FEST_PRIZE_TABLE,
+  formatNewYearGameFestOptionLabel,
   parseNewYearGameFestSelections,
   type NewYearGameFestItemKey,
   type NewYearGameFestPredictions,
@@ -814,7 +815,7 @@ export default function EventsPage() {
                       return (
                         <div
                           key={item.key}
-                          className={`p-3 sm:px-4 sm:py-3 rounded-xl border transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                          className={`p-3 sm:px-4 sm:py-3 rounded-xl border transition-colors flex flex-col gap-2 ${
                             isHit
                               ? "bg-emerald-950/25 border-[#00FFA3]/50"
                               : isChampion
@@ -835,7 +836,7 @@ export default function EventsPage() {
                             {nygfIsSettled && winningSeason && (
                               <div className="flex items-center gap-2 flex-wrap text-[11px]">
                                 <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-amber-200 font-bold">
-                                  結果：{winningSeason}
+                                  結果：{formatNewYearGameFestOptionLabel(item.key, winningSeason)}
                                 </span>
                                 {nygfConfirmed && (
                                   <span
@@ -852,7 +853,7 @@ export default function EventsPage() {
                             )}
                           </div>
 
-                          <div className="shrink-0 sm:w-36 w-full">
+                          <div className="w-full">
                             <select
                               id={`nygf-select-${item.key}`}
                               value={currentVal}
@@ -869,7 +870,7 @@ export default function EventsPage() {
                               <option value="">請選擇</option>
                               {NEW_YEAR_GAME_FEST_CHOICES.map((season) => (
                                 <option key={season} value={season} className="bg-gray-950 text-white">
-                                  {season}
+                                  {formatNewYearGameFestOptionLabel(item.key, season)}
                                 </option>
                               ))}
                             </select>

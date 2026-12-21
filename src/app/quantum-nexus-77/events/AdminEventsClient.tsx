@@ -17,6 +17,7 @@ import {
   NEW_YEAR_GAME_FEST_ITEMS,
   NEW_YEAR_GAME_FEST_CHOICES,
   type NewYearGameFestItemKey,
+  formatNewYearGameFestOptionLabel,
   parseNewYearGameFestSelections,
   evaluateNewYearGameFestPayout,
   computeNewYearGameFestBreakdown,
@@ -957,7 +958,7 @@ export function AdminEventCard({ initialData }: AdminEventCardProps) {
                           <option value="">-- 請選擇 --</option>
                           {NEW_YEAR_GAME_FEST_CHOICES.map((season) => (
                             <option key={season} value={season}>
-                              {season}
+                              {formatNewYearGameFestOptionLabel(item.key, season)}
                             </option>
                           ))}
                         </select>
