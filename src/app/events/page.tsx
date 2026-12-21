@@ -15,6 +15,9 @@ import {
   Timer,
   CheckCircle2,
   AlertCircle,
+  Image as ImageIcon,
+  Maximize2,
+  X,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -171,6 +174,18 @@ export default function EventsPage() {
   const [nygfEval, setNygfEval] = useState<NewYearGameFestEvalResult | null>(null);
   const [nygfIsSubmitting, setNygfIsSubmitting] = useState<boolean>(false);
   const [nygfIsLoading, setNygfIsLoading] = useState<boolean>(true);
+  const [isLineupLightboxOpen, setIsLineupLightboxOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!isLineupLightboxOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsLineupLightboxOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isLineupLightboxOpen]);
 
   // ── 歷屆企劃 1：[ホロ年末CUP2026] 預測 ──
   const [isYearEndCupBookmarkExpanded, setIsYearEndCupBookmarkExpanded] = useState<boolean>(false);
@@ -728,6 +743,38 @@ export default function EventsPage() {
                 </tbody>
               </table>
             </div>
+          </div>
+
+          {/* 担当ゲーム一覧 圖片 */}
+          <div className="rounded-2xl bg-[#0e121a] border border-gray-800/90 shadow-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-gray-800 bg-gray-900/60 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ImageIcon className="w-4 h-4 text-amber-300" />
+                <h2 className="text-xs sm:text-sm font-black text-white">担当ゲーム一覧</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsLineupLightboxOpen(true)}
+                className="inline-flex items-center gap-1 text-[11px] text-gray-400 hover:text-[#00FFA3] transition-colors cursor-pointer"
+              >
+                <Maximize2 className="w-3 h-3" />
+                <span>點擊放大</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsLineupLightboxOpen(true)}
+              aria-label="放大檢視 ホロ新春ゲーム祭2027 担当ゲーム一覧"
+              className="w-full block bg-gray-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00FFA3] cursor-zoom-in"
+            >
+              <img
+                src="/events/holo-new-year-game-fest-2027-lineup.jpg"
+                alt="ホロ新春ゲーム祭2027 担当ゲーム一覧"
+                width={1257}
+                height={700}
+                className="w-full h-auto block"
+              />
+            </button>
           </div>
 
           {/* 9 項預測選單區 */}
@@ -1992,6 +2039,34 @@ export default function EventsPage() {
       </div>
 
       <BottomNav />
+
+      {/* 担当ゲーム一覧 放大檢視燈箱 */}
+      {isLineupLightboxOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="ホロ新春ゲーム祭2027 担当ゲーム一覧 放大檢視"
+          onClick={() => setIsLineupLightboxOpen(false)}
+          className="fixed inset-0 z-[9999] bg-black/90 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 cursor-zoom-out"
+        >
+          <button
+            type="button"
+            onClick={() => setIsLineupLightboxOpen(false)}
+            aria-label="關閉放大圖片"
+            className="fixed top-4 right-4 z-10 w-10 h-10 rounded-full bg-gray-900/90 border border-gray-600 text-white hover:border-[#00FFA3] hover:text-[#00FFA3] flex items-center justify-center transition-colors cursor-pointer shadow-lg"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src="/events/holo-new-year-game-fest-2027-lineup.jpg"
+            alt="ホロ新春ゲーム祭2027 担当ゲーム一覧"
+            width={1257}
+            height={700}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[90vh] w-auto h-auto rounded-xl shadow-2xl border border-gray-700/80 cursor-default"
+          />
+        </div>
+      )}
     </main>
   );
 }
