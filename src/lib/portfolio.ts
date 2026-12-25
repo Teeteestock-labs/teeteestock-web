@@ -50,9 +50,14 @@ export function calculateHoldingAdjustedCost(
 
   const p = holding.pairId.toLowerCase();
 
-  // 1. 篩選出該標的所有相關交易，依時間由舊到新排序
+  // 1. 篩選出該標的所有相關交易（排除自買自賣異常紀錄），依時間由舊到新排序
   const pairTrades = (allTrades || [])
-    .filter(t => t.pairId.toLowerCase() === p && (t.buyerId === userId || t.sellerId === userId))
+    .filter(
+      t =>
+        t.pairId.toLowerCase() === p &&
+        (t.buyerId === userId || t.sellerId === userId) &&
+        t.buyerId !== t.sellerId
+    )
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 
   // 2. 篩選出該標的所有相關個人除息紀錄，依時間由舊到新排序
@@ -60,108 +65,175 @@ export function calculateHoldingAdjustedCost(
     .filter(d => d.pairId.toLowerCase() === p)
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 
-  // 3. 追蹤持股週期：找出當前持股是在哪個時間點開始建立的（上一次庫存為 0 之後的第一次買進）
-  let runningShares = 0;
-  let cycleStartIndex = -1;
+  // 3. 由當前持股股數往回回推持股週期起點，避免舊交易已被清理時誤截斷更早的配息紀錄
+  let sharesAfter = holding.shares;
+  let cycleStartIndex = pairTrades.length > 0 ? 0 : -1;
+  let openingSharesBeforeTrades = Math.max(0, holding.shares);
 
-  for (let i = 0; i < pairTrades.length; i++) {
+  for (let i = pairTrades.length - 1; i >= 0; i--) {
     const t = pairTrades[i];
     if (t.buyerId === userId) {
-      if (runningShares <= 0) {
+      const sharesBefore = sharesAfter - t.volume;
+      if (sharesBefore <= 1e-6) {
         cycleStartIndex = i;
-        runningShares = 0;
+        openingSharesBeforeTrades = 0;
+        break;
       }
-      runningShares += t.volume;
+      sharesAfter = sharesBefore;
     } else if (t.sellerId === userId) {
-      runningShares -= t.volume;
-      if (runningShares <= 0) {
-        runningShares = 0;
-        cycleStartIndex = -1; // 部位清空平倉
-      }
+      sharesAfter += t.volume;
     }
   }
 
-  // 判斷當前持倉週期的起點
-  const cycleStartTime = cycleStartIndex >= 0 ? pairTrades[cycleStartIndex].createdAt : null;
+  if (openingSharesBeforeTrades > 1e-6) {
+    openingSharesBeforeTrades = Math.max(0, sharesAfter);
+  }
 
-  // 4. 篩選出當前週期內實際經歷的除息紀錄
-  const activeDivs = cycleStartTime
-    ? pairDivs.filter(d => d.createdAt.getTime() >= cycleStartTime.getTime())
-    : pairDivs;
+  const isTruncatedHistory = openingSharesBeforeTrades > 1e-6;
 
-  // 組合當前週期內的事件序列 (Trades + Dividends)
   type TimelineEvent =
     | { type: 'BUY'; volume: number; price: number; time: number }
     | { type: 'SELL'; volume: number; price: number; time: number }
     | { type: 'DIVIDEND'; dividendPerShare: number; time: number };
 
-  const events: TimelineEvent[] = [];
+  const eventOrder: Record<TimelineEvent['type'], number> = {
+    SELL: 0,
+    DIVIDEND: 1,
+    BUY: 2,
+  };
 
-  const activeTrades = cycleStartIndex >= 0 ? pairTrades.slice(cycleStartIndex) : pairTrades;
-  activeTrades.forEach(t => {
-    if (t.buyerId === userId) {
-      events.push({ type: 'BUY', volume: t.volume, price: t.price, time: t.createdAt.getTime() });
-    } else if (t.sellerId === userId) {
-      events.push({ type: 'SELL', volume: t.volume, price: t.price, time: t.createdAt.getTime() });
-    }
-  });
+  let finalAdjCost = holding.avgCost;
+  let cycleStartTime: Date | null = null;
 
-  activeDivs.forEach(d => {
-    events.push({
-      type: 'DIVIDEND',
-      dividendPerShare: d.dividendPerShare,
-      time: d.createdAt.getTime(),
+  if (!isTruncatedHistory && cycleStartIndex >= 0) {
+    // 完整未截斷週期：依金融加權移動平均順向重構
+    cycleStartTime = pairTrades[cycleStartIndex].createdAt;
+    const activeTrades = pairTrades.slice(cycleStartIndex);
+    const activeDivs = pairDivs.filter(d => d.createdAt.getTime() >= cycleStartTime!.getTime());
+
+    const events: TimelineEvent[] = [];
+    activeTrades.forEach(t => {
+      if (t.buyerId === userId) {
+        events.push({ type: 'BUY', volume: t.volume, price: t.price, time: t.createdAt.getTime() });
+      } else if (t.sellerId === userId) {
+        events.push({ type: 'SELL', volume: t.volume, price: t.price, time: t.createdAt.getTime() });
+      }
     });
-  });
+    activeDivs.forEach(d => {
+      events.push({
+        type: 'DIVIDEND',
+        dividendPerShare: d.dividendPerShare,
+        time: d.createdAt.getTime(),
+      });
+    });
 
-  events.sort((a, b) => a.time - b.time);
+    events.sort((a, b) => a.time - b.time || eventOrder[a.type] - eventOrder[b.type]);
 
-  // 如果當前週期內完全沒有買賣事件（例如舊持股的交易已超過清理天數），則以 holding.avgCost 為基準扣除 activeDivs
-  if (events.length === 0 || !events.some(e => e.type === 'BUY')) {
-    const totalDivPerShare = activeDivs.reduce((sum, d) => sum + d.dividendPerShare, 0);
-    const adjusted = Math.max(0, holding.avgCost - totalDivPerShare);
-    return {
-      adjustedAvgCost: parseFloat(adjusted.toFixed(4)),
-      effectiveDividendPerShare: parseFloat(totalDivPerShare.toFixed(4)),
-      cycleStart: cycleStartTime,
-    };
-  }
+    let currentShares = 0;
+    let currentAvgCost = 0;
+    let currentAdjCost = 0;
 
-  // 5. 按照金融加權移動平均依序推進
-  let currentShares = 0;
-  let currentAvgCost = 0;
-  let currentAdjCost = 0;
-
-  for (const e of events) {
-    if (e.type === 'BUY') {
-      const newShares = currentShares + e.volume;
-      if (newShares > 0) {
-        currentAvgCost = (currentShares * currentAvgCost + e.volume * e.price) / newShares;
-        currentAdjCost = (currentShares * currentAdjCost + e.volume * e.price) / newShares;
+    for (const e of events) {
+      if (e.type === 'BUY') {
+        const newShares = currentShares + e.volume;
+        if (newShares > 0) {
+          currentAvgCost = (currentShares * currentAvgCost + e.volume * e.price) / newShares;
+          currentAdjCost = (currentShares * currentAdjCost + e.volume * e.price) / newShares;
+        }
+        currentShares = newShares;
+      } else if (e.type === 'DIVIDEND') {
+        if (currentShares > 0) {
+          currentAdjCost = Math.max(0, currentAdjCost - e.dividendPerShare);
+        }
+      } else if (e.type === 'SELL') {
+        currentShares = Math.max(0, currentShares - e.volume);
+        if (currentShares <= 0) {
+          currentShares = 0;
+          currentAvgCost = 0;
+          currentAdjCost = 0;
+        }
       }
-      currentShares = newShares;
-    } else if (e.type === 'DIVIDEND') {
-      if (currentShares > 0) {
-        currentAdjCost = Math.max(0, currentAdjCost - e.dividendPerShare);
+    }
+
+    finalAdjCost = currentAdjCost;
+    if (currentAvgCost > 0 && Math.abs(currentShares - holding.shares) > 0.001) {
+      const diff = Math.max(0, currentAvgCost - currentAdjCost);
+      finalAdjCost = Math.max(0, holding.avgCost - diff);
+    }
+  } else {
+    // 歷史交易已被部分或全部截斷：保留更早的除息紀錄，以每股折抵額 delta 加權追蹤
+    const activeTrades = pairTrades;
+    const activeDivs = pairDivs;
+    const firstTradeTime =
+      activeTrades.length > 0 ? activeTrades[0].createdAt.getTime() : Number.POSITIVE_INFINITY;
+
+    let currentShares = openingSharesBeforeTrades;
+    let delta = 0;
+
+    for (const d of activeDivs) {
+      if (d.createdAt.getTime() >= firstTradeTime) break;
+      const ownedAtDiv = Number(d.sharesOwned);
+      const ratio =
+        ownedAtDiv > 0 && currentShares > 0
+          ? Math.min(ownedAtDiv, currentShares) / currentShares
+          : 1;
+      delta += d.dividendPerShare * ratio;
+    }
+
+    const postEvents: TimelineEvent[] = [];
+    activeTrades.forEach(t => {
+      if (t.buyerId === userId) {
+        postEvents.push({ type: 'BUY', volume: t.volume, price: t.price, time: t.createdAt.getTime() });
+      } else if (t.sellerId === userId) {
+        postEvents.push({ type: 'SELL', volume: t.volume, price: t.price, time: t.createdAt.getTime() });
       }
-    } else if (e.type === 'SELL') {
-      currentShares = Math.max(0, currentShares - e.volume);
-      if (currentShares <= 0) {
-        currentShares = 0;
-        currentAvgCost = 0;
-        currentAdjCost = 0;
+    });
+    activeDivs.forEach(d => {
+      if (d.createdAt.getTime() >= firstTradeTime) {
+        postEvents.push({
+          type: 'DIVIDEND',
+          dividendPerShare: d.dividendPerShare,
+          time: d.createdAt.getTime(),
+        });
       }
+    });
+
+    postEvents.sort((a, b) => a.time - b.time || eventOrder[a.type] - eventOrder[b.type]);
+
+    for (const e of postEvents) {
+      if (e.type === 'BUY') {
+        const newShares = currentShares + e.volume;
+        if (newShares > 0) {
+          delta = (currentShares * delta) / newShares;
+        }
+        currentShares = newShares;
+      } else if (e.type === 'DIVIDEND') {
+        if (currentShares > 0) {
+          delta += e.dividendPerShare;
+        }
+      } else if (e.type === 'SELL') {
+        currentShares = Math.max(0, currentShares - e.volume);
+        if (currentShares <= 0) {
+          currentShares = 0;
+          delta = 0;
+        }
+      }
+    }
+
+    finalAdjCost = Math.max(0, holding.avgCost - delta);
+
+    const earliestDiv = activeDivs[0]?.createdAt ?? null;
+    const earliestTrade = activeTrades[0]?.createdAt ?? null;
+    if (earliestDiv && earliestTrade) {
+      cycleStartTime =
+        earliestDiv.getTime() <= earliestTrade.getTime() ? earliestDiv : earliestTrade;
+    } else {
+      cycleStartTime = earliestDiv || earliestTrade;
     }
   }
 
-  let finalAdjCost = currentAdjCost;
-  if (currentAvgCost > 0 && Math.abs(currentShares - holding.shares) > 0.001) {
-    const diff = Math.max(0, currentAvgCost - currentAdjCost);
-    finalAdjCost = Math.max(0, holding.avgCost - diff);
-  }
-
-  // 還原成本不可高於原始買入成本
-  finalAdjCost = Math.min(finalAdjCost, holding.avgCost);
+  // 還原成本不可低於 0，亦不可高於原始買入成本
+  finalAdjCost = Math.max(0, Math.min(finalAdjCost, holding.avgCost));
   const effectiveDiv = Math.max(0, holding.avgCost - finalAdjCost);
 
   return {

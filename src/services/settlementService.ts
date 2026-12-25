@@ -325,10 +325,17 @@ export async function runDailyRolloverOrSettlement(options?: {
         // Expire all pending orders first
         await expireAndRefundOrders(tx, pair.id);
 
-        // 保留歷史交易記錄（供 firstBoughtAt 等查詢使用），僅清理 30 天前的舊資料
+        // 永久保留真實玩家交易紀錄（供還原成本與持股週期計算使用），僅清理 30 天前的測試機器人／造市商內部交易
         const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
         await tx.trades.deleteMany({
-          where: { pairId: pair.id, createdAt: { lt: thirtyDaysAgo } }
+          where: {
+            pairId: pair.id,
+            createdAt: { lt: thirtyDaysAgo },
+            AND: [
+              { OR: [{ buyerId: { startsWith: 'TEST_BOT_' } }, { buyerId: 'MARKET_MAKER' }] },
+              { OR: [{ sellerId: { startsWith: 'TEST_BOT_' } }, { sellerId: 'MARKET_MAKER' }] },
+            ],
+          },
         });
 
         // Write closingPrice directly to currentPrice, openingPrice, last_close_price and next_open_price, and reset todayOpenPrice
@@ -462,10 +469,17 @@ export async function runDailyRolloverOrSettlement(options?: {
         // 7. Expire all pending orders first (refunds to players)
         await expireAndRefundOrders(tx, latestPair.id);
 
-        // 保留歷史交易記錄（供 firstBoughtAt 等查詢使用），僅清理 30 天前的舊資料
+        // 永久保留真實玩家交易紀錄（供還原成本與持股週期計算使用），僅清理 30 天前的測試機器人／造市商內部交易
         const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
         await tx.trades.deleteMany({
-          where: { pairId: latestPair.id, createdAt: { lt: thirtyDaysAgo } }
+          where: {
+            pairId: latestPair.id,
+            createdAt: { lt: thirtyDaysAgo },
+            AND: [
+              { OR: [{ buyerId: { startsWith: 'TEST_BOT_' } }, { buyerId: 'MARKET_MAKER' }] },
+              { OR: [{ sellerId: { startsWith: 'TEST_BOT_' } }, { sellerId: 'MARKET_MAKER' }] },
+            ],
+          },
         });
 
         // 8. Update CP Pair in database (write currentPrice, openingPrice, last_close_price, next_open_price, and reset todayOpenPrice)
